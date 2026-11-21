@@ -102,7 +102,9 @@ class Album:
         """
         Runs all the checks to determine the type of album.
         """
-        if self.is_single(tracks, singleTrackAsSingle):
+        size = self.size_type(tracks)
+
+        if self.is_single(tracks, singleTrackAsSingle) or size == "single":
             self.type = "single"
             return
 
@@ -118,11 +120,36 @@ class Album:
             self.type = "compilation"
             return
 
-        if self.is_ep():
+        if self.is_ep() or size == "ep":
             self.type = "ep"
             return
 
         self.type = "album"
+
+    @staticmethod
+    def size_type(tracks: list[Track]) -> str | None:
+        """
+        Single or EP: under 30 minutes with 1-3 tracks
+        (an EP if one runs 10+ minutes) or 4-6 tracks (EP).
+        """
+        totals: dict[int, int] = {}
+        for t in tracks:
+            tagged = int(t.extra.get("track_total", 0) or 0)
+            totals[t.disc] = max(totals.get(t.disc, 0), tagged)
+
+        if not any(totals.values()):
+            return None
+
+        total = max(sum(totals.values()), len(tracks), max(t.track for t in tracks))
+        complete = len(tracks) == total
+
+        if total > 6 or (complete and sum(t.duration for t in tracks) >= 30 * 60):
+            return None
+
+        if total > 3 or (complete and max(t.duration for t in tracks) >= 10 * 60):
+            return "ep"
+
+        return "single"
 
     def is_soundtrack(self) -> bool:
         """
@@ -189,8 +216,6 @@ class Album:
         Checks if the album is an EP.
         """
         return self.title.strip().endswith(" EP")
-
-        # TODO: check against number of tracks
 
     def is_single(self, tracks: list[Track], singleTrackAsSingle: bool):
         """
