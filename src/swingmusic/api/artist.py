@@ -3,9 +3,11 @@ Contains all the artist(s) routes.
 """
 
 import io
+import logging
 import math
 import random
 from datetime import datetime, timezone
+from time import perf_counter
 from typing import Any
 
 from flask_openapi3 import APIBlueprint, Tag
@@ -24,6 +26,7 @@ from swingmusic.config import UserConfig
 from swingmusic.db.userdata import SimilarArtistTable
 from swingmusic.lib import artistimages
 from swingmusic.lib.displaynames import DisplayNames
+from swingmusic.lib.mergeartist import merge_artist
 from swingmusic.lib.sortlib import sort_tracks
 
 from swingmusic.serializers.album import serialize_for_card_many
@@ -36,6 +39,8 @@ from swingmusic.store.plays import PlayStore
 from swingmusic.store.tracks import TrackStore
 from swingmusic.utils.auth import get_current_userid
 from swingmusic.utils.stats import get_track_group_stats, listening_rank, listening_summary
+
+log = logging.getLogger(__name__)
 
 bp_tag = Tag(name="Artist", description="Single artist")
 api = APIBlueprint("artist", __name__, url_prefix="/artist", abp_tags=[bp_tag])
@@ -514,3 +519,24 @@ def update_display_name(path: ArtistHashSchema, body: DisplayNameBody):
 
     DisplayNames.set(entry.artist.name, (body.display_name or "").strip() or None)
     return {"display_name": DisplayNames.get(path.artisthash)}
+
+
+class MergeArtistBody(BaseModel):
+    into: str = Field(description="The hash of the artist to merge into")
+
+
+@api.post("/<artisthash>/merge")
+@admin_required()
+def merge_into_artist(path: ArtistHashSchema, body: MergeArtistBody):
+    """
+    Merges the artist into another one, for good.
+    """
+    if path.artisthash == body.into:
+        return {"msg": "Cannot merge an artist into itself"}, 400
+
+    start = perf_counter()
+    if not merge_artist(path.artisthash, body.into):
+        return {"msg": "Artist not found"}, 404
+
+    log.info("Merged artist %s into %s in %.1fms", path.artisthash, body.into, (perf_counter() - start) * 1000)
+    return {"artisthash": body.into}

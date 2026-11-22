@@ -14,6 +14,7 @@ from swingmusic.db.userdata import (
     PlaylistTable,
     ScrobbleTable,
 )
+from swingmusic.lib.artistmerges import ArtistMerges
 from swingmusic.store.albums import AlbumStore
 from swingmusic.store.tracks import TrackStore
 
@@ -60,11 +61,13 @@ def remap(hashes: list[str], mapping: dict[str, str]) -> list[str]:
     return list(dict.fromkeys(mapping.get(h, h) for h in hashes))
 
 
-def migrate_favorites(session: Session, tracks: dict[str, str], albums: dict[str, str]):
+def migrate_favorites(
+    session: Session, tracks: dict[str, str], albums: dict[str, str], artists: dict[str, str]
+):
     """
-    Re-keys track and album favorites, dropping those whose new key is already a favorite.
+    Re-keys track, album and artist favorites, dropping those whose new key is already a favorite.
     """
-    for itemtype, mapping in (("track", tracks), ("album", albums)):
+    for itemtype, mapping in (("track", tracks), ("album", albums), ("artist", artists)):
         keys = {f"{itemtype}_{old}": new for old, new in mapping.items()}
         keys.update({old: new for old, new in mapping.items()})
 
@@ -88,9 +91,11 @@ def migrate_favorites(session: Session, tracks: dict[str, str], albums: dict[str
             session.flush()
 
 
-def migrate_scrobbles(session: Session, tracks: dict[str, str], albums: dict[str, str]):
+def migrate_scrobbles(
+    session: Session, tracks: dict[str, str], albums: dict[str, str], artists: dict[str, str]
+):
     """
-    Re-keys scrobbled tracks and album and track play sources.
+    Re-keys scrobbled tracks and album, artist and track play sources.
     """
     for old, new in tracks.items():
         session.execute(
@@ -99,6 +104,7 @@ def migrate_scrobbles(session: Session, tracks: dict[str, str], albums: dict[str
 
     sources = {f"tr:{old}": f"tr:{new}" for old, new in tracks.items()}
     sources.update({f"al:{old}": f"al:{new}" for old, new in albums.items()})
+    sources.update({f"ar:{old}": f"ar:{new}" for old, new in artists.items()})
 
     for old, new in sources.items():
         session.execute(
@@ -106,7 +112,9 @@ def migrate_scrobbles(session: Session, tracks: dict[str, str], albums: dict[str
         )
 
 
-def migrate_lists(session: Session, tracks: dict[str, str], albums: dict[str, str]):
+def migrate_lists(
+    session: Session, tracks: dict[str, str], albums: dict[str, str], artists: dict[str, str]
+):
     """
     Re-keys the hashes stored in playlists, mixes and collections.
     """
@@ -125,10 +133,13 @@ def migrate_lists(session: Session, tracks: dict[str, str], albums: dict[str, st
             if isinstance(extra.get(key), list):
                 extra[key] = remap(extra[key], mapping)
 
+        if extra.get("artisthash") in artists:
+            extra["artisthash"] = artists[extra["artisthash"]]
+
         if extra != (mix.extra or {}):
             mix.extra = extra
 
-    mappings = {"track": tracks, "album": albums}
+    mappings = {"track": tracks, "album": albums, "artist": artists}
     for collection in session.scalars(select(CollectionTable)):
         items = [
             {**item, "hash": mappings[item["type"]].get(item["hash"], item["hash"])}
@@ -138,17 +149,22 @@ def migrate_lists(session: Session, tracks: dict[str, str], albums: dict[str, st
         ]
 
         if items != collection.items:
-            collection.items = items
+            unique = {(i.get("type"), i.get("hash", id(i))): i for i in reversed(items)}
+            collection.items = list(reversed(unique.values()))
 
 
-def migrate_user_data(tracks: dict[str, str], albums: dict[str, str]):
+def migrate_user_data(
+    tracks: dict[str, str], albums: dict[str, str], artists: dict[str, str] | None = None
+):
     """
-    Re-keys all user data from old to new track and album hashes in one transaction.
+    Re-keys all user data from old to new track, album and artist hashes in one transaction.
     """
+    artists = artists or {}
+
     with DbEngine.manager(commit=True) as session:
-        migrate_favorites(session, tracks, albums)
-        migrate_scrobbles(session, tracks, albums)
-        migrate_lists(session, tracks, albums)
+        migrate_favorites(session, tracks, albums, artists)
+        migrate_scrobbles(session, tracks, albums, artists)
+        migrate_lists(session, tracks, albums, artists)
 
 
 def map_hash_migrations():
@@ -160,8 +176,13 @@ def map_hash_migrations():
     current = current_hashes()
     tracks, albums = hash_changes(snapshot, current)
 
+    # INFO: artist rules are replayed in case a merge was cut short
+    artists = ArtistMerges.hashes()
+
+    if tracks or albums or artists:
+        migrate_user_data(tracks, albums, artists)
+
     if tracks or albums:
-        migrate_user_data(tracks, albums)
         print(f"Migrated user data for {len(tracks)} track and {len(albums)} album hashes")
 
     changed = {f: h for f, h in current.items() if snapshot.get(f) != h}

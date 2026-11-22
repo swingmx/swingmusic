@@ -1,6 +1,7 @@
 from dataclasses import asdict, dataclass, field
 
 from swingmusic.config import UserConfig
+from swingmusic.lib.artistmerges import ArtistMerges
 from swingmusic.store.plays import PlayStats, PlayStore
 from swingmusic.utils.auth import get_current_userid
 from swingmusic.utils.hashing import create_hash
@@ -127,6 +128,7 @@ class Track:
 
         self.split_artists()
         self.map_with_config()
+        self.apply_artist_merges(self.config.mergeAlbums)
         self.process_genres()
 
         # Remove duplicates from artists and albumartists
@@ -149,6 +151,9 @@ class Track:
         self.recreate_trackhash()
         self.config = None
 
+        self.set_search_texts()
+
+    def set_search_texts(self):
         self._search_title = normalize_search_text(self.title)
         self._search_texts = [
             normalize_search_text(a["name"] + " " + self.title) for a in self.artists
@@ -157,6 +162,29 @@ class Track:
         bare_title = strip_trailing_brackets(self.title)
         if bare_title != self.title:
             self._search_texts.append(normalize_search_text(bare_title))
+
+    def apply_artist_merges(self, merge_albums: bool) -> bool:
+        """
+        Replaces merged artists with their targets, rehashing the album when
+        its artists change. Returns whether anything changed.
+        """
+        artists = ArtistMerges.resolve(self.artists)
+        albumartists = ArtistMerges.resolve(self.albumartists)
+
+        if artists is self.artists and albumartists is self.albumartists:
+            return False
+
+        if albumartists is not self.albumartists:
+            self.albumartists = albumartists
+            self.albumhash = create_hash(
+                self.album if merge_albums else self.og_album,
+                *(a["name"] for a in albumartists),
+            )
+            self.image = self.albumhash + ".webp" + "?pathhash=" + self.pathhash
+
+        self.artists = artists
+        self.artisthashes = [a["artisthash"] for a in artists]
+        return True
 
     def split_artists(self):
         """

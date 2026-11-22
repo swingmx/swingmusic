@@ -236,11 +236,14 @@ class IndexTracks:
 #
 
 
-def create_artists(artisthashes: list[str]) -> list[tuple[Artist, set[str], set[str]]]:
+def create_artists(
+    artisthashes: list[str], tracks: list[Track] | None = None
+) -> list[tuple[Artist, set[str], set[str]]]:
     """
     Creates artist objects using the indexed tracks. Takes in an optional
     list of artisthashes to create the artists from. If no list is provided,
-    all tracks are used.
+    all tracks are used. Pass `tracks` to create them from those tracks instead
+    of searching the track store.
 
     Returns a list of tuples containing the artist, the trackhashes for the artist
     and the albumhashes for the artist.
@@ -249,7 +252,9 @@ def create_artists(artisthashes: list[str]) -> list[tuple[Artist, set[str], set[
     >>> list[tuple[Artist, set[str], set[str]]]
     """
 
-    if artisthashes:
+    if tracks is not None:
+        all_tracks: list[Track] = tracks
+    elif artisthashes:
         all_tracks: list[Track] = flatten(
             [TrackStore.get_tracks_by_artisthash(hash) for hash in artisthashes]
         )
