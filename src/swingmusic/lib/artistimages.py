@@ -86,9 +86,20 @@ def save_artist_image(file: BinaryIO, entry: ArtistMapEntry):
     with Image.open(file) as img:
         square = crop_square(img)
 
-    for path, size in image_files(entry.artist.artisthash):
+    save_square(square, entry)
+
+
+def save_square(square: Image.Image, entry: ArtistMapEntry, small: Image.Image | None = None):
+    """
+    Saves an IMAGE_SIZE square as the artist's image in every size and updates
+    its colors. `small` replaces the square at the smallest size.
+    """
+    files = image_files(entry.artist.artisthash)
+
+    for path, size in files:
         path.parent.mkdir(parents=True, exist_ok=True)
-        image = square if size == IMAGE_SIZE else square.resize((size, size), Image.Resampling.LANCZOS)
+        source = small if small is not None and path == files[-1][0] else square
+        image = source if size == IMAGE_SIZE else source.resize((size, size), Image.Resampling.LANCZOS)
         image.save(path, "webp")
 
     refresh_colors(entry, int(time.time()))

@@ -42,6 +42,9 @@ class PlayStore:
 
     stats: dict[int, dict[ItemType, dict[str, PlayStats]]] = {}
 
+    # {artisthash: hashes of the collectives it is a member of}
+    groups: dict[str, set[str]] = {}
+
     @classmethod
     def clear(cls):
         cls.stats = {}
@@ -80,7 +83,9 @@ class PlayStore:
         """
         user = cls.stats.setdefault(userid, {})
         items = [("track", trackhash), ("album", albumhash)]
-        items += [("artist", artisthash) for artisthash in dict.fromkeys(artisthashes)]
+        artists = dict.fromkeys(artisthashes)
+        artists.update(dict.fromkeys(g for a in list(artists) for g in cls.groups.get(a, ())))
+        items += [("artist", artisthash) for artisthash in artists]
 
         for itemtype, itemhash in items:
             user.setdefault(itemtype, {}).setdefault(itemhash, PlayStats()).add(

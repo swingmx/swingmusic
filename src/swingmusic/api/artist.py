@@ -10,12 +10,12 @@ from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
+from flask import request
 from flask_openapi3 import APIBlueprint, Tag
 from PIL import Image
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from swingmusic.api.apischemas import (
     AlbumLimitSchema,
-    FileStorage,
     ArtistHashSchema,
     ArtistLimitSchema,
     TrackLimitSchema,
@@ -25,6 +25,7 @@ from swingmusic.api.auth import admin_required
 from swingmusic.config import UserConfig
 from swingmusic.db.userdata import SimilarArtistTable
 from swingmusic.lib import artistimages
+from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.displaynames import DisplayNames
 from swingmusic.lib.mergeartist import merge_artist
 from swingmusic.lib.sortlib import sort_tracks
@@ -38,6 +39,7 @@ from swingmusic.store.artists import ArtistStore
 from swingmusic.store.plays import PlayStore
 from swingmusic.store.tracks import TrackStore
 from swingmusic.utils.auth import get_current_userid
+from swingmusic.utils.threading import background
 from swingmusic.utils.stats import get_track_group_stats, listening_rank, listening_summary
 
 log = logging.getLogger(__name__)
@@ -180,12 +182,26 @@ def get_artist(path: ArtistHashSchema, query: GetArtistQuery):
             "genres": genres,
             "is_favorite": artist.is_favorite,
             "display_name": DisplayNames.get(artisthash),
+            **_members(artisthash),
         },
         "tracks": tracks,
         "albums": albums,
         "stats": stats,
         "listening": listening,
     }
+
+
+def _members(artisthash: str) -> dict:
+    """
+    A collective's member cards under "members"; for an artist, the cards of
+    the collectives it is in under "collectives", if any.
+    """
+    members = Collectives.members(artisthash)
+    if members is None:
+        within = ArtistStore.get_artists_by_hashes(Collectives.containing(artisthash))
+        return {"collectives": serialize_for_cards(within)} if within else {}
+
+    return {"members": serialize_for_cards(ArtistStore.get_artists_by_hashes(members))}
 
 
 def _person_listening(hash_: str) -> dict | None:
@@ -282,10 +298,13 @@ def _album_groups(artisthash: str, split_types: bool = False, check_types: bool 
         res["live"] = []
         res["soundtracks"] = []
 
+    # a collective owns the albums of any of its members
+    owners = set(Collectives.members(artisthash) or [artisthash])
+
     for album in all_albums:
         is_appearance = (
             album.albumhash in missing_albumhashes
-            or artisthash not in album.artisthashes
+            or owners.isdisjoint(album.artisthashes)
         )
 
         if album.type == "single" or album.type == "ep":
@@ -323,6 +342,7 @@ def search_index() -> dict:
     Every artist and album, compact, for searching on the client.
 
     artists: [hash, name, display name, blurhash, image query, album positions in artist page order]
+    A collective's row ends with its member hashes.
     albums: [hash, title, first version, year, blurhash, album artist positions]
     Artists come most played first; classical composers outside the artist list are appended.
     """
@@ -356,6 +376,7 @@ def search_index() -> dict:
             a.blurhash,
             _image_version(a.image),
             page_order(a.artisthash),
+            *([Collectives.members(a.artisthash)] if a.artisthash in Collectives.items else []),
         ]
         for a in artists
     ]
@@ -456,12 +477,12 @@ def get_similar_artists(path: ArtistHashSchema, query: ArtistLimitSchema):
     Get similar artists.
     """
     limit = query.limit
-    result = SimilarArtistTable.get_by_hash(path.artisthash)
+    members = Collectives.members(path.artisthash)
+    results = [SimilarArtistTable.get_by_hash(h) for h in members or [path.artisthash]]
+    hashes = {h for result in results if result is not None for h in result.get_artist_hash_set()}
 
-    if result is None:
-        return []
-
-    similar = ArtistStore.get_artists_by_hashes(result.get_artist_hash_set())
+    # a collective is not similar to its own members
+    similar = ArtistStore.get_artists_by_hashes(hashes - set(members or []))
 
     if len(similar) > limit:
         similar = random.sample(similar, min(limit, len(similar)))
@@ -469,56 +490,94 @@ def get_similar_artists(path: ArtistHashSchema, query: ArtistLimitSchema):
     return serialize_for_cards(similar[:limit])
 
 
-class ArtistImageForm(BaseModel):
-    image: FileStorage = Field(description="The image file")
+class EditArtistForm(BaseModel):
+    """
+    Sent as multipart, with the new image as an optional `image` file.
+    """
+
+    data: str = Field("{}", description="JSON with any of: display_name, members, use_grid")
 
 
-def image_response(entry):
+class EditArtistData(BaseModel):
+    display_name: str | None = Field(None, max_length=200, description="The display name, empty to reset. Names a collective.")
+    members: list[str] | None = Field(None, description="A collective's artist hashes. An empty list deletes it.")
+    use_grid: bool = Field(False, description="Replace a collective's custom image with its member grid")
+
+
+@api.put("/<artisthash>")
+@admin_required()
+def edit_artist(path: ArtistHashSchema, form: EditArtistForm):
+    """
+    Edits an artist's display name and image, or a collective's name, image and members.
+
+    Sending members to a hash that is not in the library creates a collective there.
+    """
+    try:
+        data = EditArtistData.model_validate_json(form.data)
+    except ValidationError:
+        return {"msg": "Invalid data"}, 400
+
+    artisthash = path.artisthash
+    name = (data.display_name or "").strip()
+    is_collective = artisthash in Collectives.items
+
+    if data.members is not None:
+        if not is_collective and artisthash in ArtistStore.artistmap:
+            return {"msg": "Not a collective"}, 400
+
+        if not data.members:
+            Collectives.remove(artisthash)
+            return {"deleted": True}
+
+        members = [
+            m for m in dict.fromkeys(data.members)
+            if m in ArtistStore.artistmap and m not in Collectives.items
+        ]
+
+        if not members or not (is_collective or name):
+            return {"msg": "A collective needs a name and at least one artist"}, 400
+
+        Collectives.put(artisthash, name, members)
+        is_collective = True
+    elif is_collective and name:
+        Collectives.put(artisthash, name)
+
+    entry = ArtistStore.artistmap.get(artisthash)
+    if entry is None:
+        return {"msg": "Artist not found"}, 404
+
+    if not is_collective and "display_name" in data.model_fields_set:
+        DisplayNames.set(entry.artist.name, name or None)
+
+    upload = request.files.get("image")
+
+    if upload is not None:
+        image = upload.stream.read(artistimages.MAX_IMAGE_BYTES + 1)
+        if len(image) > artistimages.MAX_IMAGE_BYTES:
+            return {"msg": "Image is larger than 15MB"}, 413
+
+        try:
+            artistimages.save_artist_image(io.BytesIO(image), entry)
+        except (OSError, Image.DecompressionBombError):
+            return {"msg": "Invalid image"}, 400
+
+        if is_collective:
+            Collectives.items[artisthash]["custom_image"] = True
+            Collectives.save()
+        else:
+            background(Collectives.refresh_images)(artisthash)
+    elif is_collective:
+        Collectives.refresh_image(artisthash, use_grid=data.use_grid)
+
     return {
+        "artisthash": artisthash,
+        "name": entry.artist.name,
+        **({"members": Collectives.members(artisthash)} if is_collective else {}),
+        "display_name": DisplayNames.get(artisthash),
         "image": entry.artist.image,
         "color": entry.artist.color,
         "blurhash": entry.artist.blurhash,
     }
-
-
-@api.put("/<artisthash>/image")
-@admin_required()
-def update_artist_image(path: ArtistHashSchema, form: ArtistImageForm):
-    """
-    Replaces the artist's image with a centered square crop of the uploaded image.
-    """
-    entry = ArtistStore.artistmap.get(path.artisthash)
-    if entry is None:
-        return {"msg": "Artist not found"}, 404
-
-    data = form.image.stream.read(artistimages.MAX_IMAGE_BYTES + 1)
-    if len(data) > artistimages.MAX_IMAGE_BYTES:
-        return {"msg": "Image is larger than 15MB"}, 413
-
-    try:
-        artistimages.save_artist_image(io.BytesIO(data), entry)
-    except (OSError, Image.DecompressionBombError):
-        return {"msg": "Invalid image"}, 400
-
-    return image_response(entry)
-
-
-class DisplayNameBody(BaseModel):
-    display_name: str | None = Field(None, max_length=200, description="The display name, empty to reset")
-
-
-@api.put("/<artisthash>/display-name")
-@admin_required()
-def update_display_name(path: ArtistHashSchema, body: DisplayNameBody):
-    """
-    Sets the name shown on the artist's page. An empty name restores the default.
-    """
-    entry = ArtistStore.artistmap.get(path.artisthash)
-    if entry is None:
-        return {"msg": "Artist not found"}, 404
-
-    DisplayNames.set(entry.artist.name, (body.display_name or "").strip() or None)
-    return {"display_name": DisplayNames.get(path.artisthash)}
 
 
 class MergeArtistBody(BaseModel):
@@ -533,6 +592,9 @@ def merge_into_artist(path: ArtistHashSchema, body: MergeArtistBody):
     """
     if path.artisthash == body.into:
         return {"msg": "Cannot merge an artist into itself"}, 400
+
+    if path.artisthash in Collectives.items or body.into in Collectives.items:
+        return {"msg": "Cannot merge a collective"}, 400
 
     start = perf_counter()
     if not merge_artist(path.artisthash, body.into):

@@ -13,6 +13,7 @@ from swingmusic.db.engine import DbEngine
 from swingmusic.db.userdata import HashSnapshotTable, LibDataTable
 from swingmusic.lib.albumslib import create_albums
 from swingmusic.lib.artistmerges import ArtistMerges
+from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.hashmigration import migrate_user_data
 from swingmusic.lib.populate import get_image
 from swingmusic.lib.tagger import create_artists
@@ -262,6 +263,7 @@ def merge_artist(source: str, target: str) -> bool:
 
         rebuild_artists(source, target, moved, tracks, albums)
         move_play_stats(source, target, tracks, albums)
+        Collectives.replace_member(source, target)
         files = {track.filepath: (track.trackhash, track.albumhash) for track, _, _ in moved}
 
     background(finish_merge)(source, target, tracks, albums, files)

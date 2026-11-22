@@ -11,6 +11,7 @@ from swingmusic.lib.crypto import Cryptography
 from swingmusic.db.userdata import UserTable
 from swingmusic.lib.index import prune_outside_roots
 from swingmusic.lib.artistmerges import ArtistMerges
+from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.displaynames import DisplayNames
 from swingmusic.lib.hashmigration import map_hash_migrations
 from swingmusic.lib.mapstuff import (
@@ -108,6 +109,7 @@ def load_into_mem():
     GeneralStore.load_onboarding_data(list(UserTable.get_all()))
     DisplayNames.load()
     ArtistMerges.load()
+    Collectives.load()
     prune_outside_roots()
     TrackStore.load_all_tracks(get_random_str())
     AlbumStore.load_albums(key)

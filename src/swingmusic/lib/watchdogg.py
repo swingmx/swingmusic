@@ -16,6 +16,7 @@ from swingmusic.config import UserConfig
 from swingmusic.db.libdata import TrackTable
 from swingmusic.db.userdata import LibDataTable
 from swingmusic.lib.albumslib import create_albums
+from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.colorlib import process_color
 from swingmusic.lib.tagger import create_artists
 from swingmusic.lib.taglib import extract_thumb, get_tags
@@ -198,6 +199,8 @@ def add_track(filepath: str) -> None:
             albumhashes=artist[1],
             trackhashes=artist[2],
         )
+
+    Collectives.apply()
 
 
 def remove_track(filepath: str) -> None:

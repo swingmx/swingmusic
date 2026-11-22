@@ -14,6 +14,7 @@ from swingmusic.store.folder import FolderStore
 from swingmusic.store.artists import ArtistStore
 from swingmusic.store.general import GeneralStore
 
+from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.hashmigration import map_hash_migrations
 from swingmusic.lib.mapstuff import (
     map_favorites,
@@ -111,4 +112,5 @@ def index_everything(full_scan: bool = False):
     log.info("Indexing completed")
 
     CordinateOnlineMedia()
+    Collectives.refresh_images()
     gc.collect()

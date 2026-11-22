@@ -49,6 +49,11 @@ class ArtistStore:
             for artist, trackhashes, albumhashes in create_artists(_trackhashes)
         }
 
+        # imported here: collectives are built from this store
+        from swingmusic.lib.collectives import Collectives
+
+        Collectives.apply()
+
         # for track in TrackStore.get_flat_list():
         #     if instance_key != ARTIST_LOAD_KEY:
         #         return
