@@ -116,6 +116,18 @@ def get_index_of_first_match(paths: list[str], prefix: str) -> int:
     return -1
 
 
+def dir_prefix(dirpath: str, flavour: type[pathlib.PurePath] = pathlib.PurePath) -> str:
+    """
+    Returns the directory as the prefix shared by the stored paths of the files
+    inside it: forward slashes, ending with one. `flavour` is the path type of
+    the running OS.
+
+    The trailing slash keeps "/music/Rock" from matching "/music/Rock Classics".
+    """
+    prefix = flavour(dirpath).as_posix()
+    return prefix if prefix.endswith("/") else prefix + "/"
+
+
 def count_filepaths_in_dir(_map: tuple[str, SortedSet]):
     """
     Counts the number of filepaths that start with the given directory path.
@@ -124,6 +136,7 @@ def count_filepaths_in_dir(_map: tuple[str, SortedSet]):
     then check each path after that to see if it starts with the given directory path.
     """
     dirpath, filepaths = _map
+    dirpath = dir_prefix(dirpath)
     index = get_index_of_first_match(filepaths, dirpath)
 
     count = 0

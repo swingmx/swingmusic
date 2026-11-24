@@ -1,5 +1,6 @@
 import datetime
 import pathlib
+import re
 from pathlib import Path
 
 from swingmusic.store.tracks import TrackStore
@@ -8,6 +9,24 @@ from swingmusic.store.tracks import TrackStore
 # # # # # # # # # # # # # # # # # # # #
 # Functions for parsing lyrics lines  #
 # # # # # # # # # # # # # # # # # # # #
+
+
+TIME_TAG = re.compile(r"\d+:\d+(\.\d+)?")
+
+
+def tag_type(content: str) -> str | None:
+    """
+    Returns "time" for a tag like 01:23.45, "meta" for a known tag like ar:Artist,
+    and None for any other bracketed text, such as a [Chorus] or [Verse 1: Name] heading.
+    """
+    if TIME_TAG.fullmatch(content):
+        return "time"
+
+    name, colon, _ = content.partition(":")
+    if colon and name.lower() in Lyrics.SUPPORTED_METATAGS:
+        return "meta"
+
+    return None
 
 
 def parse_lyrics_lines(lyrics: str) -> list[dict]:
@@ -26,37 +45,25 @@ def parse_lyrics_lines(lyrics: str) -> list[dict]:
     entries = []
     for line in lyrics.splitlines():
         data = {"tag_types": [], "tags": []}
-        if line.startswith("["):
-            # loop until all tags are parsed in line
-            while True:
-                if "[" in line and "]" in line:  # second tag
-                    bracket_content, after_content = line.split("]", 1)
-                    bracket_content = bracket_content.removeprefix("[")
+        rest = line
+        while rest.startswith("[") and "]" in rest:
+            content, after = rest[1:].split("]", 1)
+            kind = tag_type(content)
 
-                    data["tags"].append(bracket_content)
-                    data["body"] = after_content
+            if kind is None:
+                break
 
-                    line = after_content
+            data["tags"].append(content)
+            data["tag_types"].append(kind)
+            data["body"] = rest = after
 
-                    # check which tag type it is
-                    if bracket_content[0].isnumeric():
-                        data["tag_types"].append("time")
-
-                    elif bracket_content[0].isalpha():
-                        data["tag_types"].append("meta")
-                else:
-                    # if no brackets inside the line, there is also no tag.
-                    break
-
-        elif line.startswith("#"):
-            data["tag_types"].append("comment")
-            data["tags"] = ""
-            data["body"] = line
-
-        else:
-            data["tag_types"].append("unknown")
-            data["tags"] = "unknown"
-            data["body"] = line
+        if not data["tags"]:
+            comment = line.startswith("#")
+            data = {
+                "tag_types": ["comment" if comment else "unknown"],
+                "tags": "" if comment else "unknown",
+                "body": line,
+            }
 
         entries.append(data)
 
@@ -141,7 +148,7 @@ class Lyrics:
 
     lyrics: str
     parsed_lyrics: list[dict]
-    meta: dict = {}
+    meta: dict
 
     is_synced: bool = False
 
@@ -164,6 +171,7 @@ class Lyrics:
                 break
 
         self.lyrics = lyrics
+        self.meta = {}
 
         parsed = parse_lyrics_lines(lyrics)
 
