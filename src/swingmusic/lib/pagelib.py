@@ -1,8 +1,6 @@
 import json
 import logging
 import time
-from bisect import bisect_right
-from itertools import accumulate
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -110,53 +108,17 @@ def _tracks(trackhashes) -> list[Track]:
     return [group.get_best() for group in groups if group]
 
 
-def permute(index: int, total: int, seed: int) -> int:
+def collection_tracks(items: list[dict[str, str]]) -> list[Track]:
     """
-    Returns where `index` lands in a shuffle of range(total) fixed by `seed`,
-    without building the shuffle.
+    Returns the tracks of every item, in item order, each track once.
     """
-    half = max((total - 1).bit_length() + 1, 2) // 2
-    mask = (1 << half) - 1
+    tracks: dict[str, Track] = {}
 
-    while True:
-        left, right = index >> half, index & mask
-        for round_ in range(4):
-            left, right = right, left ^ (hash((right, round_, seed)) & mask)
-        index = (left << half) | right
-        if index < total:
-            return index
+    for item in reversed(items):
+        for track in _ordered(_trackhashes(item)):
+            tracks.setdefault(track.trackhash, track)
 
-
-def page_tracks(items: list[dict[str, str]], start: int, limit: int, seed: int | None = None):
-    """
-    Returns `limit` tracks of the collection's queue from `start`, and the queue's
-    length. The queue follows the item order, or is shuffled by `seed`.
-    """
-    groups = [hashes for hashes in map(_trackhashes, reversed(items)) if hashes]
-    ends = list(accumulate(len(group) for group in groups))
-    total = ends[-1] if ends else 0
-    stop = min(start + limit, total)
-
-    if seed is None:
-        tracks: list[Track] = []
-        for group, end in zip(groups, ends):
-            if end <= start:
-                continue
-            if len(tracks) >= stop - start:
-                break
-            tracks.extend(_ordered(group)[max(start - (end - len(group)), 0) :])
-        return tracks[: max(stop - start, 0)], total
-
-    lists: dict[int, list[str]] = {}
-    hashes = []
-    for position in range(start, stop):
-        index = permute(position, total, seed)
-        group = bisect_right(ends, index)
-        if group not in lists:
-            lists[group] = list(groups[group])
-        hashes.append(lists[group][index - (ends[group] - len(groups[group]))])
-
-    return _tracks(hashes), total
+    return list(tracks.values())
 
 
 def collection_image_path(collection_id: int):

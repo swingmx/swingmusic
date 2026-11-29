@@ -3,7 +3,6 @@ Contains all the collection routes.
 """
 
 import io
-import random
 from typing import Any
 
 from flask import request
@@ -16,7 +15,7 @@ from swingmusic.db.userdata import CollectionTable
 from swingmusic.lib import artistimages
 from swingmusic.lib.pagelib import (
     collection_image_path,
-    page_tracks,
+    collection_tracks,
     recover_page_items,
     refresh_collection_image,
     remove_page_items,
@@ -205,31 +204,18 @@ def update_collection(path: GetCollectionBody, body: UpdateCollectionBody):
     return payload
 
 
-class CollectionTracksQuery(BaseModel):
-    start: int = Field(0, ge=0, description="The queue position to start from")
-    limit: int = Field(50, ge=1, description="The number of tracks to return")
-    shuffle: bool = Field(False, description="Whether to shuffle the queue")
-    seed: int | None = Field(None, description="The seed of a shuffled queue, from its first page")
-
-
 @api.get("/<int:collection_id>/tracks")
-def get_collection_tracks(path: GetCollectionBody, query: CollectionTracksQuery):
+def get_collection_tracks(path: GetCollectionBody):
     """
-    Get a page of a collection's tracks.
+    Get a collection's tracks.
 
-    The tracks of every item in item order, or shuffled. A shuffled queue's
-    later pages take the seed its first page returned.
+    The tracks of every item, in item order.
     """
     collection = CollectionTable.get_by_id(path.collection_id)
     if not collection:
         return {"error": "Collection not found"}, 404
 
-    seed = None
-    if query.shuffle:
-        seed = query.seed if query.seed is not None else random.getrandbits(32)
-
-    tracks, total = page_tracks(collection["items"], query.start, query.limit, seed)
-    return {"tracks": serialize_tracks(tracks), "total": total, "seed": seed}
+    return {"tracks": serialize_tracks(collection_tracks(collection["items"]))}
 
 
 class CollectionImageForm(BaseModel):
