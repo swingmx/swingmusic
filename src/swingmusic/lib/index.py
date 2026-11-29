@@ -16,6 +16,7 @@ from swingmusic.store.general import GeneralStore
 
 from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.hashmigration import map_hash_migrations
+from swingmusic.lib.pagelib import refresh_collection_images
 from swingmusic.lib.mapstuff import (
     map_favorites,
     map_album_colors,
@@ -113,4 +114,5 @@ def index_everything(full_scan: bool = False):
 
     CordinateOnlineMedia()
     Collectives.refresh_images()
+    refresh_collection_images()
     gc.collect()

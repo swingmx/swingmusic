@@ -1030,6 +1030,23 @@ class CollectionTable(Base):
             yield cls.to_dict(i)
 
     @classmethod
+    def get_all_users(cls):
+        result = cls.execute(select(cls))
+
+        for i in next(result).scalars():
+            yield cls.to_dict(i)
+
+    @classmethod
+    def merge_extra(cls, id: int, extra: dict[str, Any]) -> dict[str, Any]:
+        """
+        Merges `extra` into the collection's own, whoever owns it, and returns the result.
+        """
+        current = next(cls.execute(select(cls.extra).where(cls.id == id))).scalar()
+        merged = {**(current or {}), **extra}
+        next(cls.execute(update(cls).where(cls.id == id).values(extra=merged), commit=True))
+        return merged
+
+    @classmethod
     def get_by_id(cls, id: int):
         result = cls.execute(
             select(cls).where(and_(cls.id == id, cls.userid == get_current_userid()))

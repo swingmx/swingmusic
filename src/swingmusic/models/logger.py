@@ -33,6 +33,7 @@ class TrackLog:
             "fo:": "folder",
             "pl:": "playlist",
             "wk:": "work",
+            "co:": "collection",
             "favorite": "favorite",
             "library": "library",
         }

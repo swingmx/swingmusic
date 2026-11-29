@@ -34,9 +34,9 @@ LAYOUTS = {
 }
 
 
-def render_grid(members: list[str], with_count: bool = True) -> Image.Image:
+def render_grid(members: list[Path], with_count: bool = True) -> Image.Image:
     """
-    Returns the members' images tiled into one square. Past four members, the
+    Returns the members' image files tiled into one square. Past four members, the
     fourth tile is dimmed and shows how many members are not pictured.
     """
     canvas = Image.new("RGB", (SIZE, SIZE), "#111111")
@@ -44,7 +44,7 @@ def render_grid(members: list[str], with_count: bool = True) -> Image.Image:
 
     for (left, top, width, height), member in zip(boxes, members):
         try:
-            with Image.open(artistimages.image_files(member)[0][0]) as img:
+            with Image.open(member) as img:
                 tile = ImageOps.fit(img.convert("RGB"), (width, height), Image.Resampling.LANCZOS)
         except OSError:
             tile = Image.new("RGB", (width, height), "#2c2c2e")
@@ -242,7 +242,7 @@ class Collectives:
         if not members or (signature == record.get("grid") and "?v=" in entry.artist.image):
             return
 
-        artistimages.save_square(render_grid(members), entry, small=render_grid(members, with_count=False))
+        artistimages.save_square(render_grid(files), entry, small=render_grid(files, with_count=False))
         record["grid"] = signature
         cls.save()
 

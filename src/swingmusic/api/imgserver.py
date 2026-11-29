@@ -222,6 +222,14 @@ def send_playlist_image(path: PlaylistImagePath):
     return send_file_or_fallback(folder, path.imgpath, "playlist.svg")
 
 
+@api.get("/collection/<imgpath>")
+def send_collection_image(path: PlaylistImagePath):
+    """
+    Get collection image
+    """
+    return send_file_or_fallback(Paths().img_path / "collections", path.imgpath, "playlist.svg")
+
+
 # USERS
 @api.get("/user/<imgpath>")
 def send_user_image(path: PlaylistImagePath):

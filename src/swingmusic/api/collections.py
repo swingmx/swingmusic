@@ -2,14 +2,29 @@
 Contains all the collection routes.
 """
 
+import io
+import random
 from typing import Any
 
+from flask import request
 from flask_openapi3 import Tag
 from flask_openapi3 import APIBlueprint
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from swingmusic.db.userdata import CollectionTable
-from swingmusic.lib.pagelib import recover_page_items, remove_page_items, validate_page_items
+from swingmusic.lib import artistimages
+from swingmusic.lib.pagelib import (
+    collection_image_path,
+    page_tracks,
+    recover_page_items,
+    refresh_collection_image,
+    remove_page_items,
+    save_collection_image,
+    validate_page_items,
+)
+from swingmusic.serializers.track import serialize_tracks
+from swingmusic.utils.threading import background
 from swingmusic.utils.auth import get_current_userid
 
 bp_tag = Tag(name="Collections", description="Collections")
@@ -46,7 +61,8 @@ def create_collection(body: CreateCollectionBody):
         },
     }
 
-    CollectionTable.insert_one(payload)
+    payload["id"] = CollectionTable.insert_one(payload).lastrowid
+    background(refresh_collection_image)(payload)
 
     return {"message": "collection created"}, 201
 
@@ -66,6 +82,22 @@ class AddCollectionItemBody(BaseModel):
     )
 
 
+class CollectionImageQuery(BaseModel):
+    image: bool = Field(False, description="Redraw the image now and return it, for a client showing the collection")
+
+
+def _redraw(collection: dict[str, Any], now: bool) -> dict[str, Any]:
+    """
+    Redraws the collection's grid: now, returning its image fields, or in the background.
+    """
+    if not now:
+        background(refresh_collection_image)(collection)
+        return {}
+
+    refresh_collection_image(collection)
+    return {"extra": collection["extra"]}
+
+
 class AddCollectionItemPath(BaseModel):
     collection_id: int = Field(
         description="The ID of the collection to add items to",
@@ -74,7 +106,7 @@ class AddCollectionItemPath(BaseModel):
 
 
 @api.post("/<int:collection_id>/items")
-def add_collection_item(path: AddCollectionItemPath, body: AddCollectionItemBody):
+def add_collection_item(path: AddCollectionItemPath, body: AddCollectionItemBody, query: CollectionImageQuery):
     """
     Add an item to a collection.
     """
@@ -91,7 +123,7 @@ def add_collection_item(path: AddCollectionItemPath, body: AddCollectionItemBody
     collection["items"].extend(new_items)
     CollectionTable.update_items(collection["id"], collection["items"])
 
-    return {"message": "Items added to collection"}
+    return {"message": "Items added to collection", **_redraw(collection, query.image)}
 
 
 class RemoveCollectionItemBody(BaseModel):
@@ -109,7 +141,7 @@ class RemoveCollectionItemPath(BaseModel):
 
 @api.delete("/<int:collection_id>/items")
 def remove_collection_item(
-    path: RemoveCollectionItemPath, body: RemoveCollectionItemBody
+    path: RemoveCollectionItemPath, body: RemoveCollectionItemBody, query: CollectionImageQuery
 ):
     """
     Remove an item from a collection.
@@ -119,10 +151,10 @@ def remove_collection_item(
     if collection is None:
         return {"error": "Collection not found"}, 404
 
-    remaining = remove_page_items(collection["items"], body.item)
-    CollectionTable.update_items(collection["id"], remaining)
+    collection["items"] = remove_page_items(collection["items"], body.item)
+    CollectionTable.update_items(collection["id"], collection["items"])
 
-    return {"message": "Item removed from collection"}
+    return {"message": "Item removed from collection", **_redraw(collection, query.image)}
 
 
 class GetCollectionBody(BaseModel):
@@ -159,14 +191,76 @@ def update_collection(path: GetCollectionBody, body: UpdateCollectionBody):
     """
     Update a collection.
     """
+    collection = CollectionTable.get_by_id(path.collection_id)
+    if not collection:
+        return {"error": "Collection not found"}, 404
+
     payload = {
         "id": path.collection_id,
         "name": body.name,
-        "extra": {"description": body.description},
+        "extra": {**collection["extra"], "description": body.description},
     }
 
     CollectionTable.update_one(payload)
     return payload
+
+
+class CollectionTracksQuery(BaseModel):
+    start: int = Field(0, ge=0, description="The queue position to start from")
+    limit: int = Field(50, ge=1, description="The number of tracks to return")
+    shuffle: bool = Field(False, description="Whether to shuffle the queue")
+    seed: int | None = Field(None, description="The seed of a shuffled queue, from its first page")
+
+
+@api.get("/<int:collection_id>/tracks")
+def get_collection_tracks(path: GetCollectionBody, query: CollectionTracksQuery):
+    """
+    Get a page of a collection's tracks.
+
+    The tracks of every item in item order, or shuffled. A shuffled queue's
+    later pages take the seed its first page returned.
+    """
+    collection = CollectionTable.get_by_id(path.collection_id)
+    if not collection:
+        return {"error": "Collection not found"}, 404
+
+    seed = None
+    if query.shuffle:
+        seed = query.seed if query.seed is not None else random.getrandbits(32)
+
+    tracks, total = page_tracks(collection["items"], query.start, query.limit, seed)
+    return {"tracks": serialize_tracks(tracks), "total": total, "seed": seed}
+
+
+class CollectionImageForm(BaseModel):
+    use_grid: bool = Field(False, description="Replace a custom image with the item grid")
+
+
+@api.post("/<int:collection_id>/image")
+def set_collection_image(path: GetCollectionBody, form: CollectionImageForm):
+    """
+    Set a collection's image.
+
+    Sent as multipart, with the new image as an `image` file, or `use_grid` to go back to the item grid.
+    """
+    collection = CollectionTable.get_by_id(path.collection_id)
+    if not collection:
+        return {"error": "Collection not found"}, 404
+
+    upload = request.files.get("image")
+    if upload:
+        image = upload.stream.read(artistimages.MAX_IMAGE_BYTES + 1)
+        if len(image) > artistimages.MAX_IMAGE_BYTES:
+            return {"error": "Image is larger than 15MB"}, 413
+
+        try:
+            save_collection_image(collection, io.BytesIO(image))
+        except (OSError, Image.DecompressionBombError):
+            return {"error": "Invalid image"}, 400
+    else:
+        refresh_collection_image(collection, use_grid=form.use_grid)
+
+    return {"extra": collection["extra"]}
 
 
 class DeleteCollectionPath(BaseModel):
@@ -178,5 +272,8 @@ def delete_collection(path: DeleteCollectionPath):
     """
     Delete a collection.
     """
+    if CollectionTable.get_by_id(path.collection_id):
+        collection_image_path(path.collection_id).unlink(missing_ok=True)
+
     CollectionTable.delete_by_id(path.collection_id)
     return {"message": "Collection deleted"}

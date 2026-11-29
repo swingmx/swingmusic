@@ -28,6 +28,7 @@ from swingmusic.lib import artistimages
 from swingmusic.lib.collectives import Collectives
 from swingmusic.lib.displaynames import DisplayNames
 from swingmusic.lib.mergeartist import merge_artist
+from swingmusic.lib.pagelib import refresh_collection_images
 from swingmusic.lib.sortlib import sort_tracks
 
 from swingmusic.serializers.album import serialize_for_card_many
@@ -564,6 +565,7 @@ def edit_artist(path: ArtistHashSchema, form: EditArtistForm):
             Collectives.save()
         else:
             background(Collectives.refresh_images)(artisthash)
+            background(refresh_collection_images)(artisthash)
     elif is_collective:
         Collectives.refresh_image(artisthash, use_grid=data.use_grid)
 
