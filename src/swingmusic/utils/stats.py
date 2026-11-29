@@ -2,13 +2,12 @@ from collections import defaultdict
 
 from typing import Any, Callable, TypeVar, List
 from swingmusic.db.userdata import ScrobbleTable
-from swingmusic.models.stats import StatItem
 from swingmusic.models.track import Track
 from swingmusic.models.album import Album
 from swingmusic.store.albums import AlbumStore
 from swingmusic.store.plays import PlayStats, split_playcount
 from swingmusic.store.tracks import TrackStore
-from swingmusic.utils.dates import seconds_to_time_string, timestamp_to_time_passed
+from swingmusic.utils.dates import timestamp_to_time_passed
 
 
 def get_artists_in_period(
@@ -224,108 +223,6 @@ def calculate_new_albums(
     previous_albums_set = set(album.albumhash for album, _ in previous_albums)
 
     return len(current_albums_set - previous_albums_set)
-
-
-def get_track_group_stats(tracks: list[Track], is_album: bool = False):
-    if len(tracks) == 0:
-        return []
-
-    played_tracks = [track for track in tracks if track.playcount > 0]
-    unplayed_count = len(tracks) - len(played_tracks)
-
-    played_stat = StatItem(
-        "played",
-        f"never played",
-        f"{unplayed_count}/{len(tracks)} tracks",
-    )
-
-    play_duration = sum(track.playduration for track in played_tracks)
-    play_duration_stat = StatItem(
-        "play_duration",
-        "listened all time",
-        f"{seconds_to_time_string(play_duration)}",
-    )
-
-    try:
-        top_track = max(played_tracks, key=lambda x: x.playduration)
-    except ValueError:
-        top_track = None
-
-    top_track_stat = (
-        StatItem(
-            "toptrack",
-            f"top track ({seconds_to_time_string(top_track.playduration)} listened)",
-            f"{top_track.title}",
-            top_track.image if top_track else None,
-        )
-        if top_track
-        else StatItem(
-            "toptrack",
-            "top track",
-            "—",
-        )
-    )
-
-    albums_map = {}
-
-    for track in tracks:
-        if track.albumhash not in albums_map:
-            albums_map[track.albumhash] = {
-                "playcount": 0,
-                "playduration": 0,
-                "title": track.album,
-                "image": track.image if track.image else None,
-            }
-
-        albums_map[track.albumhash]["playcount"] += 1
-        albums_map[track.albumhash]["playduration"] += track.playduration
-
-    stats = [play_duration_stat, played_stat, top_track_stat]
-    if not is_album:
-        albums = list(albums_map.values())
-        albums.sort(key=lambda x: x["playduration"], reverse=True)
-
-        top_album = albums[0] if albums[0]["playduration"] else None
-        top_album_stat = (
-            StatItem(
-                "topalbum",
-                f"top album ({seconds_to_time_string(top_album['playduration'])} listened)",
-                f"{top_album['title']}",
-                top_album["image"])
-            if top_album
-            else StatItem(
-                "topalbum",
-                "top album",
-                "—",
-            )
-        )
-
-        stats.append(top_album_stat)
-
-    if is_album:
-        tracktotal: int = max(
-            int(track.extra.get("track_total", 0) or 0) for track in tracks
-        )
-        percentage = (len(tracks) / tracktotal) * 100 if tracktotal > 0 else 101
-        completedness = int(percentage) if percentage <= 100 else "?"
-
-        completeness_stat = (
-            StatItem(
-                "completeness",
-                f"{len(tracks)}/{tracktotal} tracks available",
-                f"{completedness}% complete",
-            )
-            if tracktotal
-            else StatItem(
-                "completeness",
-                f"{len(tracks)}/? tracks available",
-                "?",
-            )
-        )
-
-        stats.append(completeness_stat)
-
-    return stats
 
 
 # a rank is shown only within this many places and past this much listening

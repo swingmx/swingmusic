@@ -40,7 +40,7 @@ from swingmusic.store.plays import PlayStore
 from swingmusic.store.tracks import TrackStore
 from swingmusic.utils.auth import get_current_userid
 from swingmusic.utils.threading import background
-from swingmusic.utils.stats import get_track_group_stats, listening_rank, listening_summary
+from swingmusic.utils.stats import listening_rank, listening_summary
 
 log = logging.getLogger(__name__)
 
@@ -149,7 +149,6 @@ def get_artist(path: ArtistHashSchema, query: GetArtistQuery):
     if decade:
         genres.insert(0, {"name": decade, "genrehash": decade})
 
-    stats = get_track_group_stats(tracks)
     listening = listening_summary(tracks)
     if listening is not None:
         durations = PlayStore.durations(get_current_userid(), "artist")
@@ -186,7 +185,6 @@ def get_artist(path: ArtistHashSchema, query: GetArtistQuery):
         },
         "tracks": tracks,
         "albums": albums,
-        "stats": stats,
         "listening": listening,
     }
 

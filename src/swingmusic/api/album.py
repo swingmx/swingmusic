@@ -25,7 +25,9 @@ from swingmusic.utils.hashing import create_hash
 from swingmusic.lib.albumslib import sort_by_track_no
 from swingmusic.serializers.album import serialize_for_card_many
 from swingmusic.serializers.track import serialize_tracks
-from swingmusic.utils.stats import get_track_group_stats
+from swingmusic.store.plays import PlayStore
+from swingmusic.utils.auth import get_current_userid
+from swingmusic.utils.stats import listening_rank, listening_summary
 
 
 bp_tag = Tag(name="Album", description="Single album")
@@ -97,8 +99,14 @@ def get_album_tracks_and_info(body: GetAlbumInfoBody):
     more_from_albums = get_more_from_artist(more_from_data)
     other_versions = get_album_versions(other_versions_data)
 
+    listening = listening_summary(tracks)
+    if listening is not None:
+        del listening["top_album"]
+        rank = listening_rank(albumhash, PlayStore.durations(get_current_userid(), "album"))
+        listening["rank"] = {**rank, "of": "albums"} if rank else None
+
     response = {
-        "stats": get_track_group_stats(tracks, is_album=True),
+        "listening": listening,
         "info": {
             **{key: value for key, value in asdict(album).items() if not key.startswith("_")},
             "is_favorite": album.is_favorite,
