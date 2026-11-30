@@ -2,6 +2,7 @@
 Uploaded artist images.
 """
 
+import io
 import time
 from typing import BinaryIO
 
@@ -14,6 +15,13 @@ from swingmusic.store.artists import ArtistMapEntry
 
 IMAGE_SIZE = 512
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
+
+
+def check_image(data: bytes):
+    """
+    Raises `PIL.UnidentifiedImageError` if `data` is not an image. Reads the header only.
+    """
+    Image.open(io.BytesIO(data)).close()
 
 
 def crop_square(img: Image.Image) -> Image.Image:

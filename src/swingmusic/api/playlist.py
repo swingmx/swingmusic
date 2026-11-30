@@ -7,7 +7,7 @@ from datetime import datetime
 import pathlib
 from typing import Any
 
-from PIL import UnidentifiedImageError, Image
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from flask_openapi3 import Tag
@@ -16,7 +16,8 @@ from flask_openapi3 import APIBlueprint
 from swingmusic import models, premium
 from swingmusic.api.apischemas import FileStorage, GenericLimitSchema
 from swingmusic.db.userdata import MixTable, PlaylistTable
-from swingmusic.lib import playlistlib
+from swingmusic.lib import artistimages, playlistlib
+from swingmusic.utils.threading import background
 from swingmusic.lib.albumslib import sort_by_track_no
 from swingmusic.lib.home.recentlyadded import get_recently_added_playlist
 from swingmusic.lib.home.recentlyplayed import get_recently_played_playlist
@@ -286,7 +287,7 @@ def get_playlist(path: PlaylistIDPath, query: GetPlaylistQuery):
 
 
 class UpdatePlaylistForm(BaseModel):
-    image: FileStorage = Field(description="The image file")
+    image: list[FileStorage] = Field(default=[], description="The image file")
     name: str = Field(..., description="The name of the playlist")
     settings: str = Field(
         ...,
@@ -308,10 +309,8 @@ def update_playlist_info(path: PlaylistIDPath, form: UpdatePlaylistForm):
     if db_playlist is None:
         return {"error": "Playlist not found"}, 404
 
-    image = form.image
-
-    if form.image:
-        image = form.image
+    # a browser form also sends its empty file input under the same name
+    image = next((f for f in form.image or [] if f), None)
 
     settings = json.loads(form.settings)
     settings["has_gif"] = False
@@ -326,27 +325,27 @@ def update_playlist_info(path: PlaylistIDPath, form: UpdatePlaylistForm):
     }
 
     if image:
+        data = image.stream.read()
+
         try:
-            pil_image = Image.open(image)
-            content_type = image.content_type
-
-            playlist["image"] = playlistlib.save_p_image(
-                pil_image, playlistid, content_type
-            )
-
-            if image.content_type == "image/gif":
-                playlist["settings"]["has_gif"] = True
-
-        except UnidentifiedImageError:
+            artistimages.check_image(data)
+        except (OSError, Image.DecompressionBombError):
             return {"error": "Failed: Invalid image"}, 400
+
+        playlist["image"] = playlistlib.new_image_name(playlistid)
+        playlist["settings"]["has_gif"] = image.content_type == "image/gif"
+        background(playlistlib.save_upload)(data, playlist["image"], image.content_type)
 
     p_tuple = (*playlist.values(),)
 
     PlaylistTable.update_one(playlistid, playlist)
-    playlistlib.cleanup_playlist_images()
+    background(playlistlib.cleanup_playlist_images)()
 
     playlist = models.Playlist(*p_tuple)
     playlist.last_updated = date_string_to_time_passed(playlist.last_updated)
+    if image:
+        # its file is still being written
+        playlist.has_image = True
 
     return {
         "data": playlist,

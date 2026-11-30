@@ -10,6 +10,7 @@ from swingmusic.db.userdata import CollectionTable
 from swingmusic.lib import artistimages
 from swingmusic.lib.albumslib import sort_by_track_no
 from swingmusic.lib.collectives import render_grid
+from swingmusic.lib.colorlib import get_blurhash
 from swingmusic.lib.coverart import find_best_cover
 from swingmusic.models.track import Track
 from swingmusic.settings import Paths
@@ -146,7 +147,8 @@ def _save_image(collection: dict[str, Any], image: Image.Image, extra: dict[str,
     image.save(path, "webp")
 
     collection["extra"] = CollectionTable.merge_extra(
-        collection["id"], {**extra, "image": f"{path.name}?v={int(time.time())}"}
+        collection["id"],
+        {**extra, "image": f"{path.name}?v={int(time.time())}", "blurhash": get_blurhash(path)},
     )
 
 
@@ -194,6 +196,10 @@ def refresh_collection_images(artisthash: str | None = None):
             continue
 
         try:
+            path = collection_image_path(collection["id"])
+            if not (collection["extra"] or {}).get("blurhash") and path.exists():
+                collection["extra"] = CollectionTable.merge_extra(collection["id"], {"blurhash": get_blurhash(path)})
+
             refresh_collection_image(collection)
         except OSError:
             log.exception("Could not draw the image of collection %s", collection["id"])

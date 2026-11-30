@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 from swingmusic.api.apischemas import FileStorage
 from swingmusic.config import UserConfig
 from swingmusic.db.userdata import UserTable
-from swingmusic.lib import avatarlib
+from swingmusic.lib import artistimages, avatarlib
+from swingmusic.utils.threading import background
 from swingmusic.store.general import GeneralStore
 from swingmusic.store.homepage import HomepageStore
 from swingmusic.utils.auth import (
@@ -374,12 +375,13 @@ def update_user_image(form: UpdateUserImageForm):
         return {"msg": "Image is larger than 5MB"}, 413
 
     try:
-        filename = avatarlib.save_avatar(io.BytesIO(data), current_user["id"])
+        artistimages.check_image(data)
     except (OSError, Image.DecompressionBombError):
         return {"msg": "Invalid image"}, 400
 
+    filename = avatarlib.new_filename(current_user["id"])
     UserTable.update_one({"id": current_user["id"], "image": filename})
-    avatarlib.delete_avatar(current_user["image"])
+    background(avatarlib.replace_avatar)(data, filename, current_user["image"])
 
     return UserTable.get_by_id(current_user["id"]).todict()
 

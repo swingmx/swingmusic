@@ -1,6 +1,7 @@
 """
 This library contains all the functions related to playlists.
 """
+import io
 import random
 import string
 import logging
@@ -64,16 +65,29 @@ def create_gif_thumbnail(image: Image, img_name: str):
     return thumb_name
 
 
+def new_image_name(pid: int | str) -> str:
+    return str(pid) + "".join(random.choices(string.ascii_letters + string.digits, k=5)) + ".webp"
+
+
+def save_upload(data: bytes, filename: str, content_type: str | None):
+    """
+    Saves an uploaded playlist image and its thumbnail as `filename`.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            save_p_image(img, 0, content_type, filename)
+    except (OSError, Image.DecompressionBombError) as e:
+        logger.exception("could not save playlist image", exc_info=e)
+
+
 def save_p_image(img: Image, pid: int, content_type: str = None, filename: str = None) -> str:
     """
     Saves a playlist banner image and returns the filepath.
     """
     # img = Image.open(file)
 
-    random_str = "".join(random.choices(string.ascii_letters + string.digits, k=5))
-
     if not filename:
-        filename = str(pid) + str(random_str) + ".webp"
+        filename = new_image_name(pid)
 
     full_img_path = settings.Paths().playlist_img_path / filename
 
@@ -84,7 +98,7 @@ def save_p_image(img: Image, pid: int, content_type: str = None, filename: str =
             frames.append(frame.copy())
 
         frames[0].save(full_img_path, save_all=True, append_images=frames[1:])
-        create_gif_thumbnail(img, img_path=filename)
+        create_gif_thumbnail(img, img_name=filename)
 
         return filename
 
@@ -150,7 +164,7 @@ def cleanup_playlist_images() -> None:
     # Import here to avoid circular import
     from swingmusic.db.userdata import PlaylistTable
 
-    playlists = PlaylistTable.get_all()
+    playlists = PlaylistTable.get_all(current_user=False)
     linked_images = {p.image for p in playlists if p.image and p.image != "None"}
 
     playlist_dir = settings.Paths().playlist_img_path

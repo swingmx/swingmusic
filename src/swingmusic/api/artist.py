@@ -503,6 +503,18 @@ class EditArtistData(BaseModel):
     use_grid: bool = Field(False, description="Replace a collective's custom image with its member grid")
 
 
+def _save_image(image: bytes, entry, is_collective: bool):
+    try:
+        artistimages.save_artist_image(io.BytesIO(image), entry)
+    except (OSError, Image.DecompressionBombError):
+        log.exception("Could not save the image of artist %s", entry.artist.artisthash)
+        return
+
+    if not is_collective:
+        Collectives.refresh_images(entry.artist.artisthash)
+        refresh_collection_images(entry.artist.artisthash)
+
+
 @api.put("/<artisthash>")
 @admin_required()
 def edit_artist(path: ArtistHashSchema, form: EditArtistForm):
@@ -556,16 +568,15 @@ def edit_artist(path: ArtistHashSchema, form: EditArtistForm):
             return {"msg": "Image is larger than 15MB"}, 413
 
         try:
-            artistimages.save_artist_image(io.BytesIO(image), entry)
+            artistimages.check_image(image)
         except (OSError, Image.DecompressionBombError):
             return {"msg": "Invalid image"}, 400
 
         if is_collective:
             Collectives.items[artisthash]["custom_image"] = True
             Collectives.save()
-        else:
-            background(Collectives.refresh_images)(artisthash)
-            background(refresh_collection_images)(artisthash)
+
+        background(_save_image)(image, entry, is_collective)
     elif is_collective:
         Collectives.refresh_image(artisthash, use_grid=data.use_grid)
 

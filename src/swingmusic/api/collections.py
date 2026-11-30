@@ -3,6 +3,7 @@ Contains all the collection routes.
 """
 
 import io
+import logging
 from typing import Any
 
 from flask import request
@@ -26,6 +27,7 @@ from swingmusic.serializers.track import serialize_tracks
 from swingmusic.utils.threading import background
 from swingmusic.utils.auth import get_current_userid
 
+log = logging.getLogger(__name__)
 bp_tag = Tag(name="Collections", description="Collections")
 api = APIBlueprint(
     "collections", __name__, url_prefix="/collections", abp_tags=[bp_tag]
@@ -218,6 +220,13 @@ def get_collection_tracks(path: GetCollectionBody):
     return {"tracks": serialize_tracks(collection_tracks(collection["items"]))}
 
 
+def _save_image(collection: dict, image: bytes):
+    try:
+        save_collection_image(collection, io.BytesIO(image))
+    except (OSError, Image.DecompressionBombError):
+        log.exception("Could not save the image of collection %s", collection["id"])
+
+
 class CollectionImageForm(BaseModel):
     use_grid: bool = Field(False, description="Replace a custom image with the item grid")
 
@@ -240,9 +249,11 @@ def set_collection_image(path: GetCollectionBody, form: CollectionImageForm):
             return {"error": "Image is larger than 15MB"}, 413
 
         try:
-            save_collection_image(collection, io.BytesIO(image))
+            artistimages.check_image(image)
         except (OSError, Image.DecompressionBombError):
             return {"error": "Invalid image"}, 400
+
+        background(_save_image)(collection, image)
     else:
         refresh_collection_image(collection, use_grid=form.use_grid)
 

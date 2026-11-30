@@ -2,6 +2,7 @@
 This library contains all the functions related to user images.
 """
 
+import io
 import logging
 import secrets
 from typing import BinaryIO
@@ -28,18 +29,32 @@ def crop_avatar(img: Image.Image) -> Image.Image:
     return ImageOps.fit(img, (AVATAR_SIZE, AVATAR_SIZE), Image.Resampling.LANCZOS, centering=(0.5, 0.5))
 
 
-def save_avatar(file: BinaryIO, userid: int) -> str:
+def new_filename(userid: int) -> str:
+    return f"{userid}{secrets.token_hex(3)}.webp"
+
+
+def save_avatar(file: BinaryIO, filename: str):
     """
-    Saves a cropped webp of `file` and returns its filename.
+    Saves a cropped webp of `file` as `filename`.
 
     Raises `PIL.UnidentifiedImageError` if `file` is not an image.
     """
     with Image.open(file) as img:
         avatar = crop_avatar(img)
 
-    filename = f"{userid}{secrets.token_hex(3)}.webp"
     avatar.save(Paths().user_img_path / filename, "webp")
-    return filename
+
+
+def replace_avatar(data: bytes, filename: str, old: str | None):
+    """
+    Saves `data` as the user image `filename` and deletes the `old` one.
+    """
+    try:
+        save_avatar(io.BytesIO(data), filename)
+    except (OSError, Image.DecompressionBombError) as e:
+        logger.exception("could not save user image", exc_info=e)
+
+    delete_avatar(old)
 
 
 def delete_avatar(filename: str | None) -> None:
