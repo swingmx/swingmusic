@@ -25,6 +25,7 @@ class LyricsSearchBody(TrackHashSchema):
         description="Track filepath to save the lyrics file relative to",
         example="/home/cwilvx/temp/crazy song.mp3",
     )
+    wbw: bool = Field(False, description="Only return word-by-word lyrics")
 
 
 @api.post("/search")
@@ -55,6 +56,11 @@ def search_lyrics(body: LyricsSearchBody):
 
     # "only display verified lyrics" keeps the cloud first
     cloud_first = UserConfig().trustCloudLyrics
+
+    if body.wbw:
+        found = None if cloud_first else Lyrics().download_lyrics(track, wbw=True)
+        return found_response(found) if found else {"trackhash": trackhash, "lyrics": None}
+
     found = None if cloud_first else Lyrics().download_lyrics(track)
     if found and found[0].is_synced:
         return found_response(found)

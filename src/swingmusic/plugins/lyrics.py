@@ -25,17 +25,18 @@ class LyricsProvider:
 
     name: str
 
-    def get_lrc(self, track: Track) -> str | None:
+    def get_lrc(self, track: Track, wbw: bool = False) -> str | None:
         """
         Returns the track's lyrics as LRC text, or None when there are none.
+        With `wbw`, returns word-by-word lyrics or None.
 
-        Word-by-word lyrics are enhanced LRC: [mm:ss.xxx]<mm:ss.xxx>word <mm:ss.xxx>word
+        Word-by-word lyrics are enhanced LRC: [mm:ss.xxx]<mm:ss.xxx>word <mm:ss.xxx>word<mm:ss.xxx>
         Unsynced lyrics are plain text.
         """
         raise NotImplementedError
 
 
-LYRICSFILE_ROW = re.compile(r"^(- |  - |  |    )(text|start_ms): (.*)$")
+LYRICSFILE_ROW = re.compile(r"^(- |  - |  |    )(text|start_ms|end_ms): (.*)$")
 
 
 def _yaml_scalar(raw: str) -> str:
@@ -78,15 +79,18 @@ def lyricsfile_to_lrc(document: str) -> str | None:
                     entry["words"] = []
                 target.append(entry)
             elif len(indent) == 2:
-                lines[-1]["time"] = int(value)
-            else:
+                lines[-1]["end" if key == "end_ms" else "time"] = int(value)
+            elif key == "start_ms":
                 target[-1]["time"] = int(value)
 
         return "\n".join(
             lrc_tag(line["time"])
             + (
                 "".join(lrc_tag(word["time"], word=True) + word["text"] for word in line["words"])
-                or line["text"]
+                # a closing tag is where the last word ends
+                + (lrc_tag(line["end"], word=True) if "end" in line else "")
+                if line["words"]
+                else line["text"]
             )
             for line in lines
         ) or None
@@ -128,7 +132,7 @@ class LrcLib(LyricsProvider):
         except ValueError:
             return None
 
-    def get_lrc(self, track: Track) -> str | None:
+    def get_lrc(self, track: Track, wbw: bool = False) -> str | None:
         if not track.artists:
             return None
 
@@ -137,10 +141,15 @@ class LrcLib(LyricsProvider):
             "get", {**query, "album_name": track.og_album, "duration": track.duration}
         )
 
-        if not record:
+        if not record or (wbw and not record.get("hasWordSync")):
             results = self._get("search", query) or []
             record = min(
-                (r for r in results if abs(r.get("duration", 0) - track.duration) <= 2),
+                (
+                    r
+                    for r in results
+                    if abs(r.get("duration", 0) - track.duration) <= 2
+                    and (r.get("hasWordSync") or not wbw)
+                ),
                 key=lambda r: (not r.get("hasWordSync"), not r.get("syncedLyrics")),
                 default=None,
             )
@@ -153,11 +162,17 @@ class LrcLib(LyricsProvider):
             if lrc:
                 return lrc
 
+        if wbw:
+            return None
+
         return record.get("syncedLyrics") or record.get("plainLyrics")
 
 
 class Lyrics(Plugin):
     providers: list[LyricsProvider] = [LrcLib()]
+    # trackhash -> when a word-by-word search last found nothing
+    wbw_misses: dict[str, float] = {}
+    WBW_RETRY_AFTER = 24 * 60 * 60
 
     def __init__(self) -> None:
         super().__init__("lyrics_finder", "Lyrics finder")
@@ -165,12 +180,18 @@ class Lyrics(Plugin):
         self.set_active(bool(plugin and int(plugin.active)))
 
     @plugin_method
-    def download_lyrics(self, track: Track) -> tuple[ParsedLyrics, str] | None:
+    def download_lyrics(
+        self, track: Track, wbw: bool = False
+    ) -> tuple[ParsedLyrics, str] | None:
         """
         Returns the first provider's lyrics and its name, and saves them next to the track.
+        With `wbw`, only word-by-word lyrics count.
         """
+        if wbw and time.time() - self.wbw_misses.get(track.trackhash, 0) < self.WBW_RETRY_AFTER:
+            return None
+
         for provider in self.providers:
-            lrc = provider.get_lrc(track)
+            lrc = provider.get_lrc(track, wbw)
             lyrics = ParsedLyrics(lrc or "")
 
             if not lyrics:
@@ -184,5 +205,8 @@ class Lyrics(Plugin):
                     pass
 
             return lyrics, provider.name
+
+        if wbw:
+            self.wbw_misses[track.trackhash] = time.time()
 
         return None

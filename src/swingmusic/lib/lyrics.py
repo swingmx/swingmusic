@@ -229,7 +229,17 @@ class Lyrics:
             if len(parts) > 1 and words:
                 line["words"] = words
 
+                if not parts[-1].strip():
+                    line["end"] = tag_to_ms(parts[-2]) - offset
+
             lyrics.append(line)
+
+        # line-synced LRC ends with an empty line where the singing stops; word-synced
+        # lyrics only carry that as the last line's end, so clients get the same closing line
+        last = lyrics[-1] if lyrics else {}
+        if last.get("text") and "words" in last:
+            end = last.get("end", last["words"][-1]["time"] + 1000)
+            lyrics.append({"time": end, "text": ""})
 
         return lyrics
 
