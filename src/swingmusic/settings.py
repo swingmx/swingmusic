@@ -401,13 +401,11 @@ class Paths(metaclass=Singleton):
             │       ├───small
             │       └───xsmall
             └───plugins
-                └───lyrics
         """
 
         # all dirs relative to `swingmusic` config dir
         dirs = [
             "",  # `swingmusic` or `.swingmusic`
-            "plugins/lyrics",
             "images/playlists",
             "images/users",
             "images/thumbnails/small",
@@ -525,10 +523,6 @@ class Paths(metaclass=Singleton):
     @property
     def plugins_path(self) -> pathlib.Path:
         return self.config_dir / "plugins"
-
-    @property
-    def lyrics_plugins_path(self) -> pathlib.Path:
-        return self.plugins_path / "lyrics"
 
     @property
     def config_file_path(self) -> pathlib.Path:

@@ -35,7 +35,7 @@ def get_recently_played(
         return sorted(items_map.values(), key=lambda x: x["timestamp"], reverse=True)
 
     while len(items_map.keys()) < limit and iterations < max_iterations:
-        items = create_items(entries, limit)
+        items = create_items(entries, limit, userid)
 
         if not len(items):
             break

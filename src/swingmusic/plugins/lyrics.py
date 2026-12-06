@@ -1,224 +1,188 @@
 import json
-import os
+import re
 import time
 from pathlib import Path
-from typing import List, Optional
 
 import requests
-from unidecode import unidecode
 
 from swingmusic.db.userdata import PluginTable
+from swingmusic.lib.lyrics import Lyrics as ParsedLyrics
+from swingmusic.models import Track
 from swingmusic.plugins import Plugin, plugin_method
-from swingmusic.settings import Paths
+from swingmusic.settings import Metadata
 
 
-class LRCProvider:
+def lrc_tag(ms: float, word: bool = False) -> str:
+    minutes, rest = divmod(max(round(ms), 0), 60_000)
+    tag = f"{minutes:02d}:{rest // 1000:02d}.{rest % 1000:03d}"
+    return f"<{tag}>" if word else f"[{tag}]"
+
+
+class LyricsProvider:
     """
-    Base class for all of the synced (LRC format) lyrics providers.
+    Base class for lyrics providers. Subclass it and add an instance to `Lyrics.providers`.
     """
 
-    session = requests.Session()
+    name: str
 
-    def __init__(self) -> None:
-        self.session.headers.update(
-            {
-                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36"
-            }
-        )
-
-    def get_lrc_by_id(self, track_id: str) -> Optional[str]:
+    def get_lrc(self, track: Track) -> str | None:
         """
-        Returns the synced lyrics of the song in lrc.
+        Returns the track's lyrics as LRC text, or None when there are none.
 
-        ### Arguments
-        - track_id: The ID of the track defined in the provider database. e.g. Spotify/Deezer track ID
-        """
-        raise NotImplementedError
-
-    def get_lrc(self, search_term: str) -> Optional[str]:
-        """
-        Returns the synced lyrics of the song in lrc.
+        Word-by-word lyrics are enhanced LRC: [mm:ss.xxx]<mm:ss.xxx>word <mm:ss.xxx>word
+        Unsynced lyrics are plain text.
         """
         raise NotImplementedError
 
 
-class LyricsProvider(LRCProvider):
+LYRICSFILE_ROW = re.compile(r"^(- |  - |  |    )(text|start_ms): (.*)$")
+
+
+def _yaml_scalar(raw: str) -> str:
+    if raw[:1] == '"':
+        return json.loads(raw)
+
+    if raw[:1] == "'":
+        if len(raw) < 2 or raw[-1] != "'":
+            raise ValueError(raw)
+        return raw[1:-1].replace("''", "'")
+
+    return raw
+
+
+def lyricsfile_to_lrc(document: str) -> str | None:
     """
-    Musixmatch provider class
+    Converts the word timings of an LRCLIB Lyricsfile to enhanced LRC.
     """
+    # shortcut: reads only the row shapes LRCLIB's own serializer writes, anything else
+    # returns None (caller falls back to line-synced). Use a YAML parser if that misses often.
+    lines: list[dict] = []
+    in_lines = False
 
-    ROOT_URL = "https://apic-desktop.musixmatch.com/ws/1.1/"
+    try:
+        for row in document.splitlines():
+            if not row.startswith((" ", "-")):
+                in_lines = row.startswith("lines:")
+                continue
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.token = None
-        self.session.headers.update(
-            {
-                "authority": "apic-desktop.musixmatch.com",
-                "cookie": "AWSELBCORS=0; AWSELB=0",
-            }
-        )
+            match = LYRICSFILE_ROW.match(row) if in_lines else None
+            if not match:
+                continue
 
-    def _get(self, action: str, query: List[tuple]):
-        if action != "token.get" and self.token is None:
-            self._get_token()
+            indent, key, value = match.groups()
+            target = lines if indent == "- " else lines[-1]["words"]
 
-        query.append(("app_id", "web-desktop-app-v1.0"))
-        if self.token is not None:
-            query.append(("usertoken", self.token))
+            if key == "text":
+                entry = {"text": _yaml_scalar(value).replace("\n", " ")}
+                if indent == "- ":
+                    entry["words"] = []
+                target.append(entry)
+            elif len(indent) == 2:
+                lines[-1]["time"] = int(value)
+            else:
+                target[-1]["time"] = int(value)
 
-        t = str(int(time.time() * 1000))
-        query.append(("t", t))
-
-        try:
-            url = self.ROOT_URL + action
-        except TypeError:
-            return None
-
-        try:
-            response = self.session.get(url, params=query, timeout=10)
-        except:
-            return None
-
-        if response is not None and response.ok:
-            return response
-
+        return "\n".join(
+            lrc_tag(line["time"])
+            + (
+                "".join(lrc_tag(word["time"], word=True) + word["text"] for word in line["words"])
+                or line["text"]
+            )
+            for line in lines
+        ) or None
+    except (ValueError, KeyError, IndexError):
         return None
 
-    def _get_token(self):
-        # Check if token is cached and not expired
-        plugin_path = Paths().lyrics_plugins_path
-        token_path = plugin_path / "token.json"
 
-        current_time = int(time.time())
+class LrcLib(LyricsProvider):
+    name = "lrclib"
+    ROOT_URL = "https://lrclib.net/api/"
 
-        if token_path.exists():
-            with token_path.open(mode="r", encoding="utf-8") as token_file:
-                cached_token_data: dict = json.load(token_file)
+    def __init__(self) -> None:
+        self.session = requests.Session()
+        self.retry_at = 0.0
 
-            cached_token = cached_token_data.get("token")
-            expiration_time = cached_token_data.get("expiration_time")
-
-            if cached_token and expiration_time and current_time < expiration_time:
-                self.token = cached_token
-                return
-
-        # Token not cached or expired, fetch a new token
-        res = self._get("token.get", [("user_language", "en")])
-
-        if res is None:
-            return
-
-        res = res.json()
-        if res["message"]["header"]["status_code"] == 401:
-            time.sleep(13)
-            return self._get_token()
-
-        new_token = res["message"]["body"]["user_token"]
-        expiration_time = current_time + 600  # 10 minutes expiration
-
-        # Cache the new token
-        self.token = new_token
-        token_data = {"token": new_token, "expiration_time": expiration_time}
-
-        plugin_path.mkdir(parents=True, exist_ok=True)
-        with token_path.open("w", encoding="utf-8") as token_file:
-            json.dump(token_data, token_file)
-
-    def get_lrc_by_id(self, track_id: str) -> Optional[str]:
-        res = self._get(
-            "track.subtitle.get", [("track_id", track_id), ("subtitle_format", "lrc")]
-        )
-
-        try:
-            res = res.json()
-            body = res["message"]["body"]
-        except AttributeError:
+    def _get(self, path: str, params: dict):
+        if time.time() < self.retry_at:
             return None
 
-        if not body:
+        try:
+            response = self.session.get(
+                self.ROOT_URL + path,
+                params=params,
+                timeout=10,
+                headers={
+                    "User-Agent": f"SwingMusic v{Metadata.version} (https://github.com/swingmx/swingmusic)"
+                },
+            )
+        except requests.RequestException:
             return None
 
-        return body["subtitle"]["subtitle_body"]
+        if response.status_code in (429, 503):
+            retry_after = response.headers.get("Retry-After", "")
+            self.retry_at = time.time() + (int(retry_after) if retry_after.isdigit() else 60)
+            return None
 
-    def get_lrc(self, title: str, artist: str):
-        res = self._get(
-            "track.search",
-            [
-                ("q_track", title),
-                ("q_artist", artist),
-                ("page_size", "5"),
-                ("page", "1"),
-                ("f_has_lyrics", "1"),
-                ("s_track_rating", "desc"),
-                ("quorum_factor", "1.0"),
-            ],
+        try:
+            return response.json() if response.ok else None
+        except ValueError:
+            return None
+
+    def get_lrc(self, track: Track) -> str | None:
+        if not track.artists:
+            return None
+
+        query = {"track_name": track.title, "artist_name": track.artists[0]["name"]}
+        record = self._get(
+            "get", {**query, "album_name": track.og_album, "duration": track.duration}
         )
 
-        try:
-            body = res.json()["message"]["body"]
-        except AttributeError:
-            return []
+        if not record:
+            results = self._get("search", query) or []
+            record = min(
+                (r for r in results if abs(r.get("duration", 0) - track.duration) <= 2),
+                key=lambda r: (not r.get("hasWordSync"), not r.get("syncedLyrics")),
+                default=None,
+            )
 
-        try:
-            tracks = body["track_list"]
-        except TypeError:
-            return []
+        if not record or record.get("instrumental"):
+            return None
 
-        if not tracks:
-            # if the artist name contains non-ascii characters, try to decode it
-            decoded = unidecode(artist)
+        if record.get("hasWordSync"):
+            lrc = lyricsfile_to_lrc(record.get("lyricsfile") or "")
+            if lrc:
+                return lrc
 
-            # if the decoded artist name is the same as the original, return an empty list
-            if decoded == artist:
-                return []
-
-            # if the decoded artist name is different, retry!
-            return self.get_lrc(title, decoded)
-
-        return [
-            {
-                "track_id": t["track"]["track_id"],
-                "title": t["track"]["track_name"],
-                "artist": t["track"]["artist_name"],
-                "album": t["track"]["album_name"],
-                "image": t["track"]["album_coverart_100x100"],
-            }
-            for t in tracks
-        ]
+        return record.get("syncedLyrics") or record.get("plainLyrics")
 
 
 class Lyrics(Plugin):
+    providers: list[LyricsProvider] = [LrcLib()]
+
     def __init__(self) -> None:
+        super().__init__("lyrics_finder", "Lyrics finder")
         plugin = PluginTable.get_by_name("lyrics_finder")
-
-        if not plugin:
-            return
-
-        name = plugin.name
-        super().__init__(name, "Musixmatch lyrics finder")
-
-        self.provider = LyricsProvider()
-
-        if plugin:
-            self.set_active(bool(int(plugin.active)))
+        self.set_active(bool(plugin and int(plugin.active)))
 
     @plugin_method
-    def search_lyrics_by_title_and_artist(self, title: str, artist: str):
-        return self.provider.get_lrc(title, artist)
+    def download_lyrics(self, track: Track) -> tuple[ParsedLyrics, str] | None:
+        """
+        Returns the first provider's lyrics and its name, and saves them next to the track.
+        """
+        for provider in self.providers:
+            lrc = provider.get_lrc(track)
+            lyrics = ParsedLyrics(lrc or "")
 
-    @plugin_method
-    def download_lyrics(self, trackid: str, path: str):
-        lrc = self.provider.get_lrc_by_id(trackid)
+            if not lyrics:
+                continue
 
-        if lrc is None:
-            return None
-        elif len(lrc.replace("\n", "").strip()) < 1: #check if empty
-            return None
+            path = Path(track.filepath).with_suffix(".lrc")
+            if lyrics.is_synced or not path.exists():
+                try:
+                    path.write_text(lrc, encoding="utf-8")
+                except OSError:
+                    pass
 
-        path = Path(path).with_suffix(".lrc")
-        if not path.exists():
-            path.touch()
-        path.write_text(lrc)
+            return lyrics, provider.name
 
-        return lrc
+        return None

@@ -556,9 +556,11 @@ class PlaylistTable(Base):
         return True
 
     @classmethod
-    def get_by_id(cls, id: int):
+    def get_by_id(cls, id: int, userid: int | None = None):
         result = cls.execute(
-            select(cls).where((cls.id == id) & (cls.userid == get_current_userid()))
+            select(cls).where(
+                (cls.id == id) & (cls.userid == (userid or get_current_userid()))
+            )
         )
         result = next(result).scalar()
 
@@ -1047,9 +1049,11 @@ class CollectionTable(Base):
         return merged
 
     @classmethod
-    def get_by_id(cls, id: int):
+    def get_by_id(cls, id: int, userid: int | None = None):
         result = cls.execute(
-            select(cls).where(and_(cls.id == id, cls.userid == get_current_userid()))
+            select(cls).where(
+                and_(cls.id == id, cls.userid == (userid or get_current_userid()))
+            )
         )
         res = next(result).scalar()
 

@@ -1,7 +1,7 @@
 from swingmusic.db.userdata import MixTable
 
 
-def find_mix(mixid: str, sourcehash: str):
+def find_mix(mixid: str, sourcehash: str, userid: int | None = None):
     """
     Find a mix in the homepage store or the db.
     """
@@ -14,7 +14,7 @@ def find_mix(mixid: str, sourcehash: str):
     mixtype = "custom_mixes" if mixid[0] == "t" else "artist_mixes"
 
     # INFO: Try getting the mix from the homepage store
-    mix = HomepageStore.get_mix(mixtype, mixid)
+    mix = HomepageStore.get_mix(mixtype, mixid, userid)
     if mix and mix["sourcehash"] == sourcehash:
         return mix
 

@@ -93,6 +93,23 @@ def recover_page_items(items: list[dict[str, str]], for_homepage: bool = False):
     return recovered
 
 
+def collection_card(collection: dict[str, Any]) -> dict[str, Any]:
+    """
+    A collection as a card: its image, name and how many albums and artists it holds.
+    """
+    extra = collection["extra"] or {}
+    items = collection["items"]
+
+    return {
+        "id": collection["id"],
+        "name": collection["name"],
+        "image": extra.get("image"),
+        "blurhash": extra.get("blurhash"),
+        "album_count": sum(i["type"] == "album" and i["hash"] in AlbumStore.albummap for i in items),
+        "artist_count": sum(i["type"] == "artist" and i["hash"] in ArtistStore.artistmap for i in items),
+    }
+
+
 def _trackhashes(item: dict[str, str]) -> set[str]:
     store = AlbumStore.albummap if item["type"] == "album" else ArtistStore.artistmap
     entry = store.get(item["hash"])

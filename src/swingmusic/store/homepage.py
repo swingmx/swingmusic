@@ -59,8 +59,8 @@ class HomepageStore:
         cls.entries[entrykey].items[userid or get_current_userid()] = idmap
 
     @classmethod
-    def get_mix(cls, mixkey: str, mixid: str):
-        mix = cls.entries[mixkey].items.get(get_current_userid(), {}).get(mixid)
+    def get_mix(cls, mixkey: str, mixid: str, userid: int | None = None):
+        mix = cls.entries[mixkey].items.get(userid or get_current_userid(), {}).get(mixid)
         return mix.to_full_dict() if mix else None
 
     @classmethod

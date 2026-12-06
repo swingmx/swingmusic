@@ -3,14 +3,11 @@ from flask_openapi3 import APIBlueprint
 from pydantic import Field
 from swingmusic.api.apischemas import TrackHashSchema
 from swingmusic.config import UserConfig
-from swingmusic.lib.lyrics import Lyrics as Lyrics_class
-
 from swingmusic.plugins.lyrics import Lyrics
 from swingmusic.premium import CloudError, LicenseError
 from swingmusic.settings import Defaults
-from swingmusic.utils.hashing import create_hash
 
-bp_tag = Tag(name="Lyrics Plugin", description="Musixmatch lyrics plugin")
+bp_tag = Tag(name="Lyrics Plugin", description="Lyrics finder plugin")
 api = APIBlueprint(
     "lyricsplugin", __name__, url_prefix="/plugins/lyrics", abp_tags=[bp_tag]
 )
@@ -33,25 +30,44 @@ class LyricsSearchBody(TrackHashSchema):
 @api.post("/search")
 def search_lyrics(body: LyricsSearchBody):
     """
-    Search for lyrics by title and artist
+    Find lyrics for a track online
     """
-    title = body.title
-    artist = body.artist
-    album = body.album
-    filepath = body.filepath
     trackhash = body.trackhash
 
-    try:
-        from swingmusic.store.tracks import TrackStore
-        from swingmusic.premium.plugins.lyrics import CloudLyricsPlugin
+    from swingmusic.store.tracks import TrackStore
 
-        track = TrackStore.get_tracks_by_filepaths([body.filepath])[0]
+    tracks = TrackStore.get_tracks_by_filepaths([body.filepath])
+    if not tracks:
+        return {"trackhash": trackhash, "lyrics": None}
+
+    track = tracks[0]
+
+    def found_response(found):
+        lyrics, source = found
+        # older clients read "lyrics" as synced lines only
+        return {
+            "trackhash": trackhash,
+            "lyrics": lyrics.format_synced_lyrics() if lyrics.is_synced else None,
+            "unsynced": None if lyrics.is_synced else lyrics.format_unsynced_lyrics(),
+            "synced": lyrics.is_synced,
+            "source": source,
+        }, 200
+
+    # "only display verified lyrics" keeps the cloud first
+    cloud_first = UserConfig().trustCloudLyrics
+    found = None if cloud_first else Lyrics().download_lyrics(track)
+    if found and found[0].is_synced:
+        return found_response(found)
+
+    try:
+        from swingmusic.premium.plugins.lyrics import CloudLyricsPlugin
 
         lrc, _ = CloudLyricsPlugin().get_lyrics(track)
         if lrc:
             return {
                 "trackhash": trackhash,
                 "lyrics": lrc.format_synced_lyrics(),
+                "synced": True,
                 "source": "cloud",
             }, 200
 
@@ -66,28 +82,10 @@ def search_lyrics(body: LyricsSearchBody):
         print("Error getting lyrics from cloud server: ", e)
         pass
 
-    finder = Lyrics()
-    data = finder.search_lyrics_by_title_and_artist(title, artist)
+    if cloud_first:
+        found = Lyrics().download_lyrics(track)
 
-    if not data:
+    if not found:
         return {"trackhash": trackhash, "lyrics": None}
 
-    perfect_match = data[0]
-
-    for track in data:
-        i_title = track["title"]
-        i_album = track["album"]
-
-        if create_hash(i_title) == create_hash(title) and create_hash(
-            i_album
-        ) == create_hash(album):
-            perfect_match = track
-
-    track_id = perfect_match["track_id"]
-    lrc = finder.download_lyrics(track_id, filepath)
-
-    if lrc is not None:
-        lyrics = Lyrics_class(lrc)
-        return {"trackhash": trackhash, "lyrics": lyrics.format_synced_lyrics()}, 200
-
-    return {"trackhash": trackhash, "lyrics": lrc}, 200
+    return found_response(found)

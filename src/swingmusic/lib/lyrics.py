@@ -1,4 +1,3 @@
-import datetime
 import pathlib
 import re
 from pathlib import Path
@@ -12,6 +11,12 @@ from swingmusic.store.tracks import TrackStore
 
 
 TIME_TAG = re.compile(r"\d+:\d+(\.\d+)?")
+WORD_TAG = re.compile(r"<(\d+:\d+(?:\.\d+)?)>")
+
+
+def tag_to_ms(tag: str) -> float:
+    minutes, seconds = tag.split(":", 1)
+    return round(int(minutes) * 60_000 + float(seconds) * 1000, 3)
 
 
 def tag_type(content: str) -> str | None:
@@ -206,33 +211,25 @@ class Lyrics:
                 "Cannot format synced lyrics if no synced lyrics exist for track.\nPlease use `format_unsynced_lyrics()`"
             )
 
+        offset = int(self.meta.get("offset", 0))  # milliseconds
         lyrics = []
 
-        time_tags = parse_time_tag(self.parsed_lyrics)
+        for entry in parse_time_tag(self.parsed_lyrics):
+            time = tag_to_ms(f"{entry['minute']}:{entry['seconds']}") - offset
+            # enhanced LRC: text, tag, text, tag, text...
+            parts = WORD_TAG.split(entry["body"])
+            line = {"time": time, "text": "".join(parts[::2]).strip()}
 
-        for entry in time_tags:
-            minutes = entry["minute"]
-            if "." in entry["seconds"]:
-                seconds = entry["seconds"].split(".")[0]
-                milli = entry["seconds"].split(".")[-1]
-            else:
-                seconds = entry["seconds"]
-                milli = "0"
+            words = [{"time": time, "text": parts[0]}] + [
+                {"time": tag_to_ms(tag) - offset, "text": text}
+                for tag, text in zip(parts[1::2], parts[2::2])
+            ]
+            words = [word for word in words if word["text"].strip()]
 
-            minutes = int(minutes)
-            seconds = int(seconds)
-            milli = int(milli)
+            if len(parts) > 1 and words:
+                line["words"] = words
 
-            seconds = datetime.timedelta(
-                minutes=minutes, seconds=seconds, milliseconds=milli
-            ).total_seconds()
-
-            offset = 0
-            if "offset" in self.meta:
-                offset = int(self.meta["offset"])  # offset in milliseconds
-
-            milliseconds = seconds * 1000 - offset
-            lyrics.append({"time": milliseconds, "text": entry["body"]})
+            lyrics.append(line)
 
         return lyrics
 

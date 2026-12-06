@@ -1,7 +1,8 @@
-from swingmusic.db.userdata import FavoritesTable, PlaylistTable
+from swingmusic.db.userdata import CollectionTable, FavoritesTable, PlaylistTable
 from swingmusic.lib.home import find_mix
 from swingmusic.lib.home.recentlyadded import get_recently_added_playlist
 from swingmusic.lib.home.recentlyplayed import get_recently_played_playlist
+from swingmusic.lib.pagelib import collection_card
 from swingmusic.lib.playlistlib import get_first_4_images
 from swingmusic.serializers.album import album_serializer
 from swingmusic.serializers.artist import serialize_for_card
@@ -123,6 +124,15 @@ def recover_items(items: list[dict]):
                     "type": "playlist",
                     "item": serialize_playlist(playlist),
                 }
+        elif item["type"] == "collection":
+            collection = CollectionTable.get_by_id(int(item["hash"]))
+            if collection is None:
+                continue
+
+            recovered_item = {
+                "type": "collection",
+                "item": collection_card(collection),
+            }
         elif item["type"] == "favorite":
             image = None
             last_trackhash = FavoritesTable.get_last_trackhash()

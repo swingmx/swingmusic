@@ -1,6 +1,6 @@
 import os
 import pathlib
-from swingmusic.db.userdata import PlaylistTable
+from swingmusic.db.userdata import CollectionTable, PlaylistTable
 from swingmusic.lib.home import find_mix
 from swingmusic.lib.home.recentlyadded import get_recently_added_playlist
 from swingmusic.lib.home.recentlyplayed import get_recently_played_playlist
@@ -48,8 +48,11 @@ def _track_albumhash(trackhash: str) -> str | None:
     return group.tracks[0].albumhash if group and group.tracks else None
 
 
-def create_items(entries: list[TrackLog], limit: int):
+def create_items(entries: list[TrackLog], limit: int, userid: int | None = None):
     """
+    `userid` is whose items these are, for callers outside a request.
+
+
     TODO: rework so that returns a dict with
     {
         "recently_played": ...,
@@ -87,7 +90,7 @@ def create_items(entries: list[TrackLog], limit: int):
                 continue
 
             # INFO: Get mix from homepage store
-            mix = find_mix(mixid, sourcehash)
+            mix = find_mix(mixid, sourcehash, userid)
             if not mix:
                 continue
 
@@ -185,7 +188,7 @@ def create_items(entries: list[TrackLog], limit: int):
                 )
                 continue
 
-            playlist = PlaylistTable.get_by_id(entry.type_src)
+            playlist = PlaylistTable.get_by_id(entry.type_src, userid)
             if playlist is None:
                 continue
 
@@ -196,6 +199,22 @@ def create_items(entries: list[TrackLog], limit: int):
             }
 
             items.append(item)
+            continue
+
+        if entry.type == "collection":
+            if not (entry.type_src or "").isdigit():
+                continue
+
+            if CollectionTable.get_by_id(int(entry.type_src), userid) is None:
+                continue
+
+            items.append(
+                {
+                    "type": "collection",
+                    "hash": entry.type_src,
+                    "timestamp": entry.timestamp,
+                }
+            )
             continue
 
         if entry.type == "favorite":
