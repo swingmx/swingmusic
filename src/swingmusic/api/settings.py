@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from typing import Any
@@ -146,6 +147,7 @@ def get_all_settings():
     )
 
     # add device name to config
+    config["inDocker"] = os.environ.get("SWINGMUSIC_IN_DOCKER") == "1"
     config["deviceName"] = get_device_name()
     config["deviceId"] = get_device_id()
     config["licenseInfo"] = (

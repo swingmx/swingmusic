@@ -346,6 +346,9 @@ def open_in_file_manager(query: FolderOpenInFileManagerQuery):
     Opens the given path in the file manager on the host machine.
     Path must be within configured root directories.
     """
+    if os.environ.get("SWINGMUSIC_IN_DOCKER") == "1":
+        return {"success": False, "error": "Not available in Docker"}, 400
+
     # Resolve path to prevent directory traversal
     resolved_path = Path(query.path).resolve()
 
