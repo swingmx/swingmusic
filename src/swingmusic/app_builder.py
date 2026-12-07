@@ -1,5 +1,6 @@
 import datetime as dt
 import pathlib
+from urllib.parse import urlsplit
 
 from flask import Response, request
 from flask_compress import Compress
@@ -163,6 +164,19 @@ def check_auth_need() -> bool:
     return False
 
 
+def is_cross_origin() -> bool:
+    """
+    Whether a browser page on another host sent this request. The same host
+    on another port is allowed.
+    """
+    origin = request.headers.get("Origin")
+
+    if not origin or request.headers.get("Sec-Fetch-Site") == "same-origin":
+        return False
+
+    return urlsplit(origin).hostname != urlsplit(f"//{request.host}").hostname
+
+
 # # # # # # # # # # # # #
 # global endpoint logic #
 # # # # # # # # # # # # #
@@ -265,6 +279,9 @@ def build() -> OpenAPI:
         """
         Verifies the JWT token before each request.
         """
+
+        if app.config["JWT_ACCESS_COOKIE_NAME"] in request.cookies and is_cross_origin():
+            return {"msg": "The login cookie is not accepted from other sites"}, 403
 
         if check_auth_need():
             return
