@@ -451,6 +451,18 @@ class PlaylistTable(Base):
             yield playlist_to_dataclass(i)
 
     @classmethod
+    def remove_one(cls, id: int):
+        """
+        Deletes the current user's playlist.
+        """
+        return next(
+            cls.execute(
+                delete(cls).where((cls.id == id) & (cls.userid == get_current_userid())),
+                commit=True,
+            )
+        )
+
+    @classmethod
     def add_one(cls, playlist: dict[str, Any]):
         playlist["userid"] = get_current_userid()
         result = cls.insert_one(playlist)
