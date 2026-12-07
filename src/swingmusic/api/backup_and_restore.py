@@ -141,8 +141,10 @@ class RestoreBackup:
 
     def restore_favorites(self, favorites: list[dict]):
         existing_favorites = FavoritesTable.get_all()
-        existing_hashes = set(fav.hash for fav in existing_favorites)
-        new_favorites = [fav for fav in favorites if fav["hash"] not in existing_hashes]
+        existing = set((fav.userid, fav.type, fav.hash) for fav in existing_favorites)
+        new_favorites = [
+            fav for fav in favorites if (fav.get("userid", 1), fav["type"], fav["hash"]) not in existing
+        ]
 
         for fav in new_favorites:
             try:

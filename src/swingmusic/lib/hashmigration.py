@@ -80,7 +80,9 @@ def migrate_favorites(
         for row in rows:
             newkey = f"{itemtype}_{keys[row.hash]}"
             exists = session.scalar(
-                select(FavoritesTable.id).where(FavoritesTable.hash == newkey)
+                select(FavoritesTable.id).where(
+                    FavoritesTable.hash == newkey, FavoritesTable.userid == row.userid
+                )
             )
 
             if exists is None:

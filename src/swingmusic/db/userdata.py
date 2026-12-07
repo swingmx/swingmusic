@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    UniqueConstraint,
     and_,
     delete,
     false,
@@ -183,9 +184,10 @@ class SimilarArtistTable(Base):
 
 class FavoritesTable(Base):
     __tablename__ = "favorite"
+    __table_args__ = (UniqueConstraint("userid", "hash"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    hash: Mapped[str] = mapped_column(String(), unique=True)
+    hash: Mapped[str] = mapped_column(String())
     type: Mapped[str] = mapped_column(String(), index=True)
     timestamp: Mapped[int] = mapped_column(Integer(), index=True)
     userid: Mapped[int] = mapped_column(
@@ -222,16 +224,16 @@ class FavoritesTable(Base):
         return next(cls.execute(insert(cls).values(item), commit=True))
 
     @classmethod
-    def remove_item(cls, item: dict[str, Any]):
-        return next(
-            cls.execute(
-                delete(cls).where(
-                    (cls.hash == item["hash"])
-                    | (cls.hash == f"{item['type']}_{item['hash']}")
-                ),
-                commit=True,
-            )
-        )
+    def remove_item(cls, item: dict[str, Any], all_users: bool = False):
+        """
+        Removes the current user's favorite, or everyone's with `all_users`.
+        Returns the number of rows removed.
+        """
+        stmt = delete(cls).where(cls.hash.in_((item["hash"], f"{item['type']}_{item['hash']}")))
+        if not all_users:
+            stmt = stmt.where(cls.userid == get_current_userid())
+
+        return next(cls.execute(stmt, commit=True)).rowcount
 
     @classmethod
     def update_track_hash(cls, old: str, new: str):
@@ -251,7 +253,10 @@ class FavoritesTable(Base):
     @classmethod
     def check_exists(cls, hash: str, type: str):
         result = cls.execute(
-            select(cls).where((cls.hash == hash) | (cls.hash == f"{type}_{hash}"))
+            select(cls).where(
+                cls.hash.in_((hash, f"{type}_{hash}")),
+                cls.userid == get_current_userid(),
+            )
         )
 
         return next(result).scalar() is not None
@@ -259,7 +264,10 @@ class FavoritesTable(Base):
     @classmethod
     def get_by_hash(cls, hash: str, type: str):
         result = cls.execute(
-            select(cls).where((cls.hash == hash) | (cls.hash == f"{type}_{hash}"))
+            select(cls).where(
+                cls.hash.in_((hash, f"{type}_{hash}")),
+                cls.userid == get_current_userid(),
+            )
         )
 
         return next(result).scalars().all()
@@ -319,14 +327,17 @@ class FavoritesTable(Base):
 
     @classmethod
     def count_tracks(cls):
-        result = cls.execute(select(func.count(cls.id)).where(cls.type == "track"))
+        result = cls.execute(select(func.count(cls.id)).where(cls.type == "track", cls.userid == get_current_userid())
+        )
 
         return next(result).scalar()
 
     @classmethod
     def get_last_trackhash(cls):
         result = cls.execute(
-            select(cls.hash).where(cls.type == "track").order_by(cls.timestamp.desc())
+            select(cls.hash)
+            .where(cls.type == "track", cls.userid == get_current_userid())
+            .order_by(cls.timestamp.desc())
         )
 
         return next(result).scalar()

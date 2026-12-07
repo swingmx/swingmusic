@@ -160,12 +160,13 @@ def remove_favorite(body: FavoritesAddBody):
     Removes a favorite from the database.
     """
     try:
-        FavoritesTable.remove_item({"hash": body.hash, "type": body.type})
+        removed = FavoritesTable.remove_item({"hash": body.hash, "type": body.type})
     except Exception as e:
         print(e)
         return {"msg": "Failed! An error occured"}, 500
 
-    toggle_fav(body.type, body.hash)
+    if removed:
+        toggle_fav(body.type, body.hash)
 
     return {"msg": "Removed from favorites"}
 

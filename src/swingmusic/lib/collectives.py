@@ -202,7 +202,7 @@ class Collectives:
         for path, _ in artistimages.image_files(artisthash):
             path.unlink(missing_ok=True)
 
-        FavoritesTable.remove_item({"hash": artisthash, "type": "artist"})
+        FavoritesTable.remove_item({"hash": artisthash, "type": "artist"}, all_users=True)
 
     @classmethod
     def replace_member(cls, source: str, target: str):
