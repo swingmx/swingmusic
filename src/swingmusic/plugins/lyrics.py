@@ -147,7 +147,7 @@ class LrcLib(LyricsProvider):
                 (
                     r
                     for r in results
-                    if abs(r.get("duration", 0) - track.duration) <= 2
+                    if abs((r.get("duration") or 0) - track.duration) <= 2
                     and (r.get("hasWordSync") or not wbw)
                 ),
                 key=lambda r: (not r.get("hasWordSync"), not r.get("syncedLyrics")),
