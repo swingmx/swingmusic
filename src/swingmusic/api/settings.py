@@ -2,6 +2,7 @@ import os
 import threading
 import time
 from typing import Any
+from flask_jwt_extended import current_user
 from flask_openapi3 import Tag
 from flask_openapi3 import APIBlueprint
 
@@ -141,18 +142,19 @@ def get_all_settings():
         config["version"] = open("version.txt", "r").read().strip()
 
     # only return lastfmSessionKey for the current user
-    current_user = get_current_userid()
     config["lastfmSessionKey"] = full_config["lastfmSessionKeys"].get(
-        str(current_user), ""
+        str(get_current_userid()), ""
     )
 
     # add device name to config
     config["inDocker"] = os.environ.get("SWINGMUSIC_IN_DOCKER") == "1"
     config["deviceName"] = get_device_name()
     config["deviceId"] = get_device_id()
-    config["licenseInfo"] = (
-        LicenseManager().get_license_info() if LicenseManager else None
-    )
+    license_info = LicenseManager().get_license_info() if LicenseManager else None
+    if license_info and "admin" not in current_user["roles"]:
+        license_info = {"license": {"status": license_info["license"].get("status")}}
+
+    config["licenseInfo"] = license_info
 
     return config
 
@@ -168,6 +170,7 @@ class SetSettingBody(BaseModel):
     )
 
 @api.get("/trigger-scan")
+@admin_required()
 def trigger_scan_get():
     """
     Triggers scan for new music (deprecated, use /trigger-scan POST instead).
@@ -184,6 +187,7 @@ class TriggerScanBody(BaseModel):
     )
 
 @api.post("/trigger-scan")
+@admin_required()
 def trigger_scan(body: TriggerScanBody):
     """
     Triggers scan for new music
