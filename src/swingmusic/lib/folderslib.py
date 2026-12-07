@@ -1,3 +1,4 @@
+import os
 import pathlib
 from pathlib import Path
 
@@ -77,25 +78,24 @@ def get_files_and_dirs(
     files: list[str] = []
     playlists: list[str] = []
 
-    for entry in path.iterdir():
-        ext = entry.suffix.lower()
+    base = path.as_posix().rstrip("/")
 
-        if is_hidden_file(entry.name):
-            continue
+    with os.scandir(path) as entries:
+        for entry in entries:
+            if is_hidden_file(entry.name):
+                continue
 
-        if entry.is_dir():
-            dirs.append((entry / "").as_posix())
-            # only append as posix for FolderStore and sort_folder function
-            # TODO: rework everything to support pathlib
-            # add a trailing slash to the folder path
-            # to avoid matching a folder starting with the same name as the root path
-            # eg. "/.../Music" and "/.../Music Videos"
+            ext = os.path.splitext(entry.name)[1].lower()
+            entrypath = f"{base}/{entry.name}"
 
-        elif entry.is_file() and ext in SUPPORTED_FILES:
-            files.append(entry.as_posix())
+            if entry.is_dir():
+                dirs.append(entrypath)
 
-        elif entry.is_file() and ext in PLAYLIST_EXTENSIONS:
-            playlists.append(entry.as_posix())
+            elif ext in SUPPORTED_FILES and entry.is_file():
+                files.append(entrypath)
+
+            elif ext in PLAYLIST_EXTENSIONS and entry.is_file():
+                playlists.append(entrypath)
 
     # convert files to tracks
     tracks = []

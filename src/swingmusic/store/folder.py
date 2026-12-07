@@ -1,7 +1,6 @@
 import pathlib
 
 from sortedcontainers import SortedSet
-from concurrent.futures import ThreadPoolExecutor
 
 from swingmusic.db.libdata import TrackTable
 from swingmusic.store.tracks import TrackStore
@@ -64,16 +63,12 @@ class FolderStore:
     def count_tracks_containing_paths(cls, paths: list[str]):
         """
         Count the number of tracks in each directory.
-
-        Uses a ThreadPoolExecutor to count the number of tracks
-        in each directory for fast execution time.
         """
 
-        with ThreadPoolExecutor() as executor:
-            res = executor.map(count_filepaths_in_dir, ((path, FolderStore.filepaths) for path in paths))
-            results = [
-                {"path": path, "trackcount": count} for path, count in zip(paths, res)
-            ]
+        results = [
+            {"path": path, "trackcount": count_filepaths_in_dir((path, cls.filepaths))}
+            for path in paths
+        ]
 
         return results
     
@@ -84,36 +79,6 @@ class FolderStore:
         """
         cls.filepaths.clear()
         cls.map.clear()
-
-
-def get_index_of_first_match(paths: list[str], prefix: str) -> int:
-    """
-    Find index of first match.
-    Uses binary search to speed up the search process.
-
-    :params paths: List of string to march.
-    :params prefix: Prefix to match against with `startswith`.
-    :returns: -1 if no element found, 0 if everything matches, else result > 0
-    """
-
-    left = 0
-    right = len(paths) - 1
-
-    while left <= right:
-        mid = (left + right) // 2
-
-        if paths[mid].startswith(prefix):
-            if mid == 0 or not paths[mid - 1].startswith(prefix):
-                return mid
-            right = mid - 1
-
-        elif paths[mid] < prefix:
-            left = mid + 1
-
-        else:
-            right = mid - 1
-
-    return -1
 
 
 def dir_prefix(dirpath: str, flavour: type[pathlib.PurePath] = pathlib.PurePath) -> str:
@@ -131,20 +96,9 @@ def dir_prefix(dirpath: str, flavour: type[pathlib.PurePath] = pathlib.PurePath)
 def count_filepaths_in_dir(_map: tuple[str, SortedSet]):
     """
     Counts the number of filepaths that start with the given directory path.
-
-    Gets the index of the first path that starts with the given directory path,
-    then check each path after that to see if it starts with the given directory path.
     """
     dirpath, filepaths = _map
-    dirpath = dir_prefix(dirpath)
-    index = get_index_of_first_match(filepaths, dirpath)
+    prefix = dir_prefix(dirpath)
 
-    count = 0
-
-    for path in filepaths[index:]:
-        if path.startswith(dirpath):
-            count += 1
-        else:
-            break
-
-    return count
+    # "0" is the character after "/": the two bisects bracket the folder's paths
+    return filepaths.bisect_left(prefix[:-1] + "0") - filepaths.bisect_left(prefix)
