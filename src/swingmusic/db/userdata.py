@@ -1,6 +1,7 @@
 from dataclasses import asdict
 import datetime
 import json
+import time
 from typing import Any, Iterable, Literal
 from sqlalchemy import (
     JSON,
@@ -1096,7 +1097,7 @@ class CollectionTable(Base):
 
     @classmethod
     def update_items(cls, id: int, items: list[dict[str, Any]]):
-        return next(
+        result = next(
             cls.execute(
                 update(cls)
                 .where(and_(cls.id == id, cls.userid == get_current_userid()))
@@ -1104,6 +1105,11 @@ class CollectionTable(Base):
                 commit=True,
             )
         )
+
+        if result.rowcount:
+            cls.merge_extra(id, {"last_updated": time.time()})
+
+        return result
 
     @classmethod
     def update_one(cls, payload: dict[str, Any]):

@@ -4,6 +4,7 @@ Contains all the collection routes.
 
 import io
 import logging
+import time
 from typing import Any
 
 from flask import request
@@ -59,6 +60,7 @@ def create_collection(body: CreateCollectionBody):
         "userid": get_current_userid(),
         "extra": {
             "description": body.description,
+            "last_updated": time.time(),
         },
     }
 
@@ -73,7 +75,11 @@ def get_collections():
     """
     Get all collections.
     """
-    return [collection for collection in CollectionTable.get_all()]
+    return sorted(
+        CollectionTable.get_all(),
+        key=lambda c: ((c["extra"] or {}).get("last_updated", 0), c["id"]),
+        reverse=True,
+    )
 
 
 class AddCollectionItemBody(BaseModel):
