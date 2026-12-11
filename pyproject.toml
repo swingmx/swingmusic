@@ -82,6 +82,7 @@ exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]
 "*" = ["*.so", "*.pyd"]
+swingmusic = ["client.zip"]
 
 [tool.setuptools_scm]
 version_scheme = "only-version"
