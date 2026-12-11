@@ -86,7 +86,7 @@ def _classical_filter(kind: str, query: ClassicalFilterQuery) -> str | None:
 
 
 # sections of a classical person's albums, in page order
-CLASSICAL_SECTIONS = ("classical", "albums", "singles_and_eps", "live", "soundtracks", "compilations", "appearances")
+CLASSICAL_SECTIONS = ("classical", "albums", "singles_and_eps", "compilations", "appearances")
 
 
 def _classical_album_sections(page: dict, artisthash: str, limit: int | None) -> dict[str, list]:
@@ -95,7 +95,7 @@ def _classical_album_sections(page: dict, artisthash: str, limit: int | None) ->
     each album listed once.
     """
     seen = set(page["albumhashes"])
-    groups = _album_groups(artisthash, split_types=True) or {}
+    groups = _album_groups(artisthash) or {}
     sections: dict[str, list] = {"classical": page["albums"]}
     for key in CLASSICAL_SECTIONS[1:]:
         sections[key] = serialize_for_card_many([a for a in groups.get(key, []) if a.albumhash not in seen])
@@ -258,11 +258,10 @@ def get_artist_albums(path: ArtistHashSchema, query: GetArtistAlbumsQuery):
     return res
 
 
-def _album_groups(artisthash: str, split_types: bool = False, check_types: bool = True) -> dict[str, list] | None:
+def _album_groups(artisthash: str, check_types: bool = True) -> dict[str, list] | None:
     """
     A library artist's albums grouped as albums, singles_and_eps,
-    compilations, and appearances, newest first. With `split_types`, live
-    albums and soundtracks get their own groups. None for a non-artist.
+    compilations, and appearances, newest first. None for a non-artist.
     Pass `check_types=False` when every album's type is already set.
     """
     entry = ArtistStore.artistmap.get(artisthash)
@@ -293,9 +292,6 @@ def _album_groups(artisthash: str, split_types: bool = False, check_types: bool 
         "compilations": [],
         "singles_and_eps": [],
     }
-    if split_types:
-        res["live"] = []
-        res["soundtracks"] = []
 
     # a collective owns the albums of any of its members
     owners = set(Collectives.members(artisthash) or [artisthash])
@@ -312,10 +308,6 @@ def _album_groups(artisthash: str, split_types: bool = False, check_types: bool 
             res["appearances"].append(album)
         elif album.type == "compilation":
             res["compilations"].append(album)
-        elif split_types and album.type == "live album":
-            res["live"].append(album)
-        elif split_types and album.type == "soundtrack":
-            res["soundtracks"].append(album)
         else:
             res["albums"].append(album)
 
@@ -359,7 +351,7 @@ def search_index() -> dict:
             from swingmusic.premium.classical.serializers import person_albums
 
             classical = (person_albums(artisthash, album_card=lambda _: None) or {}).get("albumhashes", [])
-            groups = _album_groups(artisthash, split_types=True, check_types=False) or {}
+            groups = _album_groups(artisthash, check_types=False) or {}
             rest = [a.albumhash for key in CLASSICAL_SECTIONS[1:] for a in groups.get(key, [])]
             return order([*classical, *rest])
 

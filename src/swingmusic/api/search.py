@@ -49,7 +49,7 @@ class TopResultsQuery(SearchQuery):
 
 
 class SearchLoadMoreQuery(SearchQuery):
-    itemtype: Literal["tracks", "movements", "works", "albums", "artists"] = Field(
+    itemtype: Literal["tracks", "movements", "songs", "works", "albums", "artists"] = Field(
         description="The type of search",
         json_schema_extra={"example": "tracks"},
     )
@@ -60,11 +60,12 @@ class Search:
         self.query = query
         self.classical = searchlib.classical_search() if classical else None
 
-    def search_tracks(self, start: int, limit: int, movements: bool = False):
+    def search_tracks(self, start: int, limit: int, movements: bool | None = False):
         """
         The page of tracks that fuzzily match the query and whether more
         follow. With classical on, `movements` picks the classical tracks
-        alone, ordered by the top result, else the non-classical ones.
+        alone, ordered by the top result, else the non-classical ones;
+        None keeps both, as ranked.
         """
         cs = self.classical
         if cs is None:
@@ -76,7 +77,7 @@ class Search:
         tracks = [
             t
             for t in cs.track_results(tracks, hits, top, self.query)
-            if (t.trackhash in cs.ClassicalStore.trackmap) == movements
+            if movements is None or (t.trackhash in cs.ClassicalStore.trackmap) == movements
         ]
         return cs.serialize_tracks(tracks[start : start + limit]), len(tracks) > start + limit
 
@@ -129,14 +130,15 @@ def get_top_results(query: TopResultsQuery):
 @api.get("/")
 def search_items(query: SearchLoadMoreQuery):
     """
-    Find tracks, movements, works, albums or artists from a search query.
+    Find tracks, movements, songs (both), works, albums or artists from a search query.
     """
     results: Any = []
 
     search = Search(query.q, query.classical)
     match query.itemtype:
-        case "tracks" | "movements":
-            page, more = search.search_tracks(query.start, query.limit, query.itemtype == "movements")
+        case "tracks" | "movements" | "songs":
+            only = None if query.itemtype == "songs" else query.itemtype == "movements"
+            page, more = search.search_tracks(query.start, query.limit, only)
             return {"results": page, "more": more}
         case "works":
             page, more = search.search_works(query.start, query.limit)
@@ -147,7 +149,7 @@ def search_items(query: SearchLoadMoreQuery):
             results = search.search_artists()
         case _:
             return {
-                "error": "Invalid item type. Valid types are 'tracks', 'movements', 'works', 'albums' and 'artists'"
+                "error": "Invalid item type. Valid types are 'tracks', 'movements', 'songs', 'works', 'albums' and 'artists'"
             }, 400
 
     return {
