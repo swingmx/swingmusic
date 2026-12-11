@@ -16,9 +16,9 @@ options = parser.parse_args()
 # PyInstaller can't see inside Nuitka-compiled .so/.pyd files to discover
 # their imports. Rather than manually tracking which modules the compiled
 # premium code needs, pull in every swingmusic submodule unconditionally.
-hiddenimports = collect_submodules('swingmusic')
+hiddenimports = collect_submodules('swingmusic', filter=lambda name: '.tests' not in name)
 datas = [('client.zip', '.'), ('version.txt', '.')]
-datas += collect_data_files('swingmusic', True, excludes=['**/*.py'], includes=['**/*.*'])
+datas += collect_data_files('swingmusic', True, excludes=['**/*.py', '**/*.md', '**/__pycache__/*'], includes=['**/*.*'])
 datas += collect_data_files('flask_openapi3', True, excludes=['**/*.py'], includes=['**/*.*'])
 
 def getFlaskOpenApiPath():

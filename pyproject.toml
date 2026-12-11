@@ -78,7 +78,7 @@ exclude = ["*.tests", "*.tests.*"]
 # setuptools-scm's file finder still tracks files under excluded packages;
 # keep test trees out of wheels/sdists explicitly.
 [tool.setuptools.exclude-package-data]
-"*" = ["*/tests/*", "tests/*"]
+"*" = ["*/tests/*", "tests/*", "*.md"]
 
 [tool.setuptools.package-data]
 "*" = ["*.so", "*.pyd"]

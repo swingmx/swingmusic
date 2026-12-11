@@ -148,6 +148,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     rm -rf /tmp/wheels
 
 RUN premium=$(python -c "import swingmusic.premium as p; print(p.__path__[0])") && \
+    if find "$premium" -type f ! -name "__init__.py" ! -name "__init__.*.pyc" ! -name "*.so" | grep .; then \
+        echo "error: non-compiled premium files in image" >&2; exit 1; \
+    fi && \
     if find "$premium" -name "*.so" | grep -q .; then \
         python -m swingmusic --test-pro-imports --config /config; \
     fi
