@@ -4,6 +4,8 @@ annotated-types==0.7.0
     # via pydantic
 asgiref==3.11.1
     # via swingmusic (pyproject.toml)
+audioop-lts==0.2.2 ; python_full_version >= '3.13'
+    # via swingmusic (pyproject.toml)
 backports-zstd==1.3.0 ; python_full_version < '3.14'
     # via flask-compress
 bidict==0.23.1
@@ -104,6 +106,8 @@ memory-profiler==0.61.0
     # via swingmusic (pyproject.toml)
 msgpack==1.1.2
     # via locust
+mutagen==1.48.1
+    # via swingmusic (pyproject.toml)
 natsort==8.4.0
     # via swingmusic (pyproject.toml)
 nuitka==4.0.8
