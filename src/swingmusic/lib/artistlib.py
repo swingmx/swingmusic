@@ -64,7 +64,8 @@ def lookup_artist_image_link(artist: str) -> tuple[bool, str | None]:
                 res_hash = create_hash(res["name"], decode=True)
                 artist_hash = create_hash(artist, decode=True)
 
-                if res_hash == artist_hash:
+                # INFO: Deezer serves its stock silhouette from a url with no image hash
+                if res_hash == artist_hash and "/artist//" not in res["picture_big"]:
                     return True, str(res["picture_big"])
 
             return True, None
