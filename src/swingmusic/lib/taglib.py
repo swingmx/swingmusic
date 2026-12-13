@@ -107,6 +107,12 @@ def parse_date(date_str: str) -> int | None:
         date = pendulum.parse(date_str, strict=False)
         return int(date.timestamp())
     except Exception:
+        pass
+
+    try:
+        year = int(re.search(r"\d{4}", date_str).group())
+        return int(pendulum.datetime(year, 1, 1).timestamp())
+    except Exception:
         return None
 
 
@@ -229,14 +235,19 @@ def get_tags(filepath: str, config: UserConfig) -> dict:
     else:
         other = {}
 
-    date = parse_date(tags.year or "")
-    if date is None:
-        date = int(last_mod)
-
     # INFO: TinyTag properties only expose the FIRST value of multi-value
     # fields (multiple ARTIST frames); as_dict() has all of them in file
     # order. Join with ";" so Track.split_artists reconstructs the list.
     all_tags = tags.as_dict()
+
+    date = None
+    for key in ("originaldate", "tdor", "originalyear", "tory", "year"):
+        date = parse_date(str((all_tags.get(key) or [""])[0]))
+        if date is not None:
+            break
+
+    if date is None:
+        date = int(last_mod)
 
     metadata: dict[str, Any] = {
         "album": tags.album,
