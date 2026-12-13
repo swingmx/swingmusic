@@ -1,4 +1,5 @@
 import dataclasses
+import re
 from dataclasses import dataclass
 
 from swingmusic.models.track import Track
@@ -102,6 +103,11 @@ class Album:
         """
         Runs all the checks to determine the type of album.
         """
+        tagged = self.tagged_type(tracks)
+        if tagged:
+            self.type = tagged
+            return
+
         size = self.size_type(tracks)
 
         if self.is_single(tracks, singleTrackAsSingle) or size == "single":
@@ -125,6 +131,36 @@ class Album:
             return
 
         self.type = "album"
+
+    @staticmethod
+    def tagged_type(tracks: list[Track]) -> str | None:
+        """
+        The album type from the MusicBrainz release type tag of the first tagged track.
+        """
+        types = {
+            "single": "single",
+            "soundtrack": "soundtrack",
+            "live": "live album",
+            "compilation": "compilation",
+            "ep": "ep",
+            "album": "album",
+        }
+
+        for track in tracks:
+            # INFO: The tag is named differently in Vorbis, ID3/MP4 and WMA files
+            keys = ("releasetype", "musicbrainz album type", "musicbrainz/album type")
+            values = next((track.extra[k] for k in keys if track.extra.get(k)), None)
+            if not values:
+                continue
+
+            if isinstance(values, str):
+                values = [values]
+
+            # INFO: ID3 joins the primary and secondary types into one value
+            tagged = {t.strip().lower() for value in values for t in re.split(r"[\x00/;,]", value)}
+            return next((types[t] for t in types if t in tagged), None)
+
+        return None
 
     @staticmethod
     def size_type(tracks: list[Track]) -> str | None:
