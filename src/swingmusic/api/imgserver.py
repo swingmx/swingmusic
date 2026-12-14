@@ -8,38 +8,11 @@ from swingmusic.lib.coverart import find_best_cover
 from swingmusic.settings import Defaults, Paths
 from swingmusic.store.albums import AlbumStore
 from swingmusic.store.tracks import TrackStore
-from swingmusic.utils.threading import background
-from PIL import Image
 
 bp_tag = Tag(
     name="Images", description="Image filenames are constructured as '{itemhash}.webp'"
 )
 api = APIBlueprint("imgserver", __name__, url_prefix="/img", abp_tags=[bp_tag])
-
-
-@background
-def cache_thumbnails(filepath: Path, trackhash: str):
-    """
-    Resizes the image and stores it in the cache directory.
-    """
-    image = Image.open(filepath)
-    path = Path(Paths().image_cache_path)
-    aspect_ratio = image.width / image.height
-
-    sizes = {
-        "xsmall": 64,
-        "small": 96,
-        "medium": 256,
-        "large": 512,
-    }
-
-    for size, width in sizes.items():
-        width = min(width, image.width)
-        height = int(width / aspect_ratio)
-
-        resized_path = path / size / (trackhash + ".webp")
-        resized_path.parent.mkdir(parents=True, exist_ok=True)
-        image.resize((width, height)).save(resized_path, format="webp")
 
 
 def find_thumbnail(albumhash: str, pathhash: str):
@@ -97,19 +70,10 @@ def send_file_or_fallback(
         return send_from_directory(folder, filename)
 
     if pathhash != "":
-        # INFO: Check if the image is in the cache
-        cache_path = Paths().image_cache_path / fpath.parent.name / filename
-        if cache_path.exists():
-            return send_from_directory(cache_path.parent, cache_path.name)
+        # INFO: Folder covers are served straight from disk so edits show up
+        parent, file, _ = find_thumbnail(filename.replace(".webp", ""), pathhash)
 
-        # INFO: Find the thumbnail
-        parent, file, albumhash = find_thumbnail(
-            filename.replace(".webp", ""), pathhash
-        )
-
-        # INFO: Cache  and send the thumbnail
         if file is not None and parent is not None:
-            # cache_thumbnails(parent / file, albumhash)
             return send_from_directory(parent, file)
 
     return send_fallback_img(fallback)

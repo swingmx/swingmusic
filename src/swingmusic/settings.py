@@ -549,10 +549,6 @@ class Paths(metaclass=Singleton):
         return self.mixes_img_path / "small"
 
     @property
-    def image_cache_path(self) -> pathlib.Path:
-        return self.img_path / "cache"
-
-    @property
     def app_db_path(self):
         return Paths().config_dir / self.APP_DB_NAME
 

@@ -6,6 +6,7 @@ from flask_openapi3 import APIBlueprint
 from datetime import datetime, timezone
 from typing import Literal
 from swingmusic.config import UserConfig
+from swingmusic.premium import classical_available
 from swingmusic.store.albums import AlbumStore
 from swingmusic.store.artists import ArtistStore
 from swingmusic.store.plays import NO_PLAYS, PlayStore
@@ -45,6 +46,12 @@ class GetAllItemsQuery(GenericLimitSchema):
         default="1",
     )
 
+    classical: str = Field(
+        description="Set to 1 to list only classical albums, or composers in place of artists",
+        example="",
+        default="",
+    )
+
 
 class GetAllItemsPath(BaseModel):
     itemtype: Literal["albums", "artists"] = Field(
@@ -81,16 +88,18 @@ def resolve_sort_key(sortkey: str, is_albums: bool) -> str:
     return "title" if is_albums else "name"
 
 
-def build_sort_key(sortkey: str, is_albums: bool, config: UserConfig):
+def build_sort_key(sortkey: str, is_albums: bool, config: UserConfig, own_plays: bool = False):
     """
     Returns a total sort key function for the given attribute that never raises.
+
+    `own_plays`: the items carry their play stats themselves, as composers do.
     """
     is_text = sortkey in TEXT_SORT_KEYS
     article_key = "albumartists" if is_albums else "name"
     article_aware = sortkey == article_key and config.artistArticleAwareSorting
     articles = config.artistSortingArticles
 
-    if sortkey in PLAY_SORT_KEYS:
+    if sortkey in PLAY_SORT_KEYS and not own_plays:
         plays = PlayStore.of(get_current_userid(), "album" if is_albums else "artist")
         hashattr = "albumhash" if is_albums else "artisthash"
         return lambda x: getattr(plays.get(getattr(x, hashattr), NO_PLAYS), sortkey)
@@ -137,8 +146,20 @@ def get_all_items(path: GetAllItemsPath, query: GetAllItemsQuery):
     is_albums = path.itemtype == "albums"
     is_artists = path.itemtype == "artists"
 
+    classical = query.classical == "1"
+    # composers are not library artists: the classical index builds their rows
+    composers = is_artists and classical
+
     if is_albums:
         items = AlbumStore.get_flat_list()
+        if classical:
+            items = [album for album in items if album.is_classical]
+    elif composers:
+        items = []
+        if classical_available():
+            from swingmusic.premium.classical.home import composer_rows
+
+            items = composer_rows(get_current_userid())
     elif is_artists:
         items = ArtistStore.get_flat_list()
 
@@ -161,7 +182,7 @@ def get_all_items(path: GetAllItemsPath, query: GetAllItemsQuery):
     sort_is_artist_trackcount = is_artists and sortkey == "trackcount"
     sort_is_artist_albumcount = is_artists and sortkey == "albumcount"
 
-    sort_key = build_sort_key(sortkey, is_albums, UserConfig())
+    sort_key = build_sort_key(sortkey, is_albums, UserConfig(), own_plays=composers)
 
     if sortkey in TEXT_SORT_KEYS:
         sorted_items = natsorted(items, key=sort_key, reverse=reverse)
@@ -172,7 +193,10 @@ def get_all_items(path: GetAllItemsPath, query: GetAllItemsQuery):
     album_list = []
 
     for item in items:
-        item_dict = serialize_album(item) if is_albums else serialize_artist(item)
+        if composers:
+            item_dict = dict(item.card)
+        else:
+            item_dict = serialize_album(item) if is_albums else serialize_artist(item)
 
         if sort_is_date:
             item_dict["help_text"] = datetime.fromtimestamp(

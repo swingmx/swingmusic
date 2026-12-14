@@ -130,7 +130,7 @@ class ProcessTrackThumbnails:
         processed = set(file.stem for file in path.iterdir())
         # filter out albums that already have thumbnails
         albums = filter(
-            lambda album: album.albumhash not in processed,
+            lambda album: overwrite_track_thumbnails or album.albumhash not in processed,
             AlbumStore.get_flat_list(),
         )
 

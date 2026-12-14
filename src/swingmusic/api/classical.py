@@ -127,23 +127,3 @@ def get_queue_works(body: GetQueueWorksBody):
     from swingmusic.premium.classical.serializers import serialize_queue_works
 
     return _classical_response(lambda: {"works": serialize_queue_works(body.trackhashes)})
-
-
-@api.get("/composers")
-def get_classical_composers():
-    """
-    Get every composer in the library as artist cards
-    """
-    from swingmusic.premium.classical.home import serialize_composers
-
-    return _classical_response(serialize_composers)
-
-
-@api.get("/albums")
-def get_classical_albums():
-    """
-    Get every classical album in the library as album cards
-    """
-    from swingmusic.premium.classical.home import serialize_albums
-
-    return _classical_response(serialize_albums)
