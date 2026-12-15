@@ -2,6 +2,7 @@ import os
 from contextlib import nullcontext
 from functools import partial
 from multiprocessing import Pool, cpu_count
+from pathlib import Path
 import math
 
 from natsort import natsorted
@@ -42,9 +43,9 @@ def resolve_root_dirs(root_dirs: list[str]) -> list[str]:
 
 def root_prefixes(root_dirs: list[str]) -> tuple[str, ...]:
     """
-    Returns the resolved root directories, each ending with a path separator.
+    Returns the resolved root directories, each ending with a slash.
     """
-    return tuple(os.path.join(os.path.realpath(root), "") for root in root_dirs)
+    return tuple(Path(root).resolve().as_posix().rstrip("/") + "/" for root in root_dirs)
 
 
 def is_under_roots(filepath: str, root_dirs: list[str]) -> bool:

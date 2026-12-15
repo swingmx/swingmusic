@@ -33,7 +33,11 @@ class Base(MappedAsDataclass, DeclarativeBase):
         """
         Inserts multiple items into the database.
         """
-        return next(cls.execute(insert(cls).values(items), commit=True))
+        # INFO: SQLite caps the variables in one statement (rows x columns), so rows go in batches
+        result = None
+        for start in range(0, len(items), 500):
+            result = next(cls.execute(insert(cls).values(items[start : start + 500]), commit=True))
+        return result
 
     @classmethod
     def insert_one(cls, item: dict[str, Any]):

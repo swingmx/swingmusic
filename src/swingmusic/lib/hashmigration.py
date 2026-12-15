@@ -71,11 +71,18 @@ def migrate_favorites(
         keys = {f"{itemtype}_{old}": new for old, new in mapping.items()}
         keys.update({old: new for old, new in mapping.items()})
 
-        rows = session.scalars(
-            select(FavoritesTable).where(
-                FavoritesTable.type == itemtype, FavoritesTable.hash.in_(keys)
-            )
-        ).all()
+        # INFO: SQLite caps the variables in one statement, so big lookups go in batches
+        hashes = list(keys)
+        rows = [
+            row
+            for start in range(0, len(hashes), 500)
+            for row in session.scalars(
+                select(FavoritesTable).where(
+                    FavoritesTable.type == itemtype,
+                    FavoritesTable.hash.in_(hashes[start : start + 500]),
+                )
+            ).all()
+        ]
 
         for row in rows:
             newkey = f"{itemtype}_{keys[row.hash]}"

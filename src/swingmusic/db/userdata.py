@@ -753,7 +753,9 @@ class ClassicalCacheTable(Base):
         if not rows:
             return
         hashes = [row["albumhash"] for row in rows]
-        next(cls.execute(delete(cls).where(cls.albumhash.in_(hashes)), commit=True))
+        for start in range(0, len(hashes), 500):
+            batch = hashes[start : start + 500]
+            next(cls.execute(delete(cls).where(cls.albumhash.in_(batch)), commit=True))
         cls.insert_many(rows)
 
 

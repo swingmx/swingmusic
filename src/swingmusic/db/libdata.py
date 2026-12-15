@@ -82,8 +82,12 @@ class TrackTable(Base):
 
     @classmethod
     def remove_tracks_by_filepaths(cls, filepaths: set[str]):
+        filepaths = list(filepaths)
+
         with DbEngine.manager(commit=True) as conn:
-            conn.execute(delete(TrackTable).where(TrackTable.filepath.in_(filepaths)))
+            for start in range(0, len(filepaths), 500):
+                batch = filepaths[start : start + 500]
+                conn.execute(delete(TrackTable).where(TrackTable.filepath.in_(batch)))
 
     @classmethod
     def reset(cls):
