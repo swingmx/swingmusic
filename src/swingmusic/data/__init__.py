@@ -23,7 +23,7 @@ ARTIST_SPLIT_IGNORE_LIST = {
     "Eric B. & Rakim",
     "DJ Jazzy Jeff & The Fresh Prince",
     "Rob Base & DJ E-Z Rock",
-    "Nick Cave & the Bad Sees",
+    "Nick Cave & the Bad Seeds",
     "For King + Country",
     "For King & Country",
     "Robson & Jerome",

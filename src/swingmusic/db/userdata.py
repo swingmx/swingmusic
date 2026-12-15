@@ -240,16 +240,25 @@ class FavoritesTable(Base):
     def update_track_hash(cls, old: str, new: str):
         """
         Re-keys a track favorite whose trackhash changed. Matches both the
-        prefixed and legacy unprefixed hash forms.
+        prefixed and legacy unprefixed hash forms. Drops the favorite of a
+        user who already has the new track as a favorite.
         """
-        return next(
-            cls.execute(
-                update(cls)
-                .where(cls.hash.in_((f"track_{old}", old)))
-                .values(hash=f"track_{new}"),
-                commit=True,
-            )
-        )
+        newkey = f"track_{new}"
+
+        with DbEngine.manager(commit=True) as session:
+            rows = session.scalars(select(cls).where(cls.hash.in_((f"track_{old}", old)))).all()
+
+            for row in rows:
+                exists = session.scalar(
+                    select(cls.id).where(cls.hash == newkey, cls.userid == row.userid)
+                )
+
+                if exists is None:
+                    row.hash = newkey
+                else:
+                    session.delete(row)
+
+                session.flush()
 
     @classmethod
     def check_exists(cls, hash: str, type: str):

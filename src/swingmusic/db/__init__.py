@@ -34,9 +34,11 @@ class Base(MappedAsDataclass, DeclarativeBase):
         Inserts multiple items into the database.
         """
         # INFO: SQLite caps the variables in one statement (rows x columns), so rows go in batches
+        # One transaction: a failed batch leaves no rows behind
         result = None
-        for start in range(0, len(items), 500):
-            result = next(cls.execute(insert(cls).values(items[start : start + 500]), commit=True))
+        with DbEngine.manager(commit=True) as session:
+            for start in range(0, len(items), 500):
+                result = session.execute(insert(cls).values(items[start : start + 500]))
         return result
 
     @classmethod

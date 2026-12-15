@@ -16,9 +16,11 @@ def map_trackhash_repairs():
     """
     basename_index: dict[str, list[str]] | None = None
 
-    def resolve(filepath: str | None) -> str | None:
+    def resolve(extra: dict | None) -> str | None:
         nonlocal basename_index
 
+        extra = extra or {}
+        filepath = extra.get("filepath")
         if not filepath:
             return None
 
@@ -32,34 +34,42 @@ def map_trackhash_repairs():
                 basename_index.setdefault(path.rsplit("/", 1)[-1], []).append(path)
 
         candidates = basename_index.get(filepath.rsplit("/", 1)[-1], [])
-        if len(candidates) == 1:
-            return FolderStore.map.get(candidates[0])
+        if len(candidates) != 1:
+            # ambiguous or missing — leave the entry alone
+            return None
 
-        # ambiguous or missing — leave the entry alone
+        # INFO: A file name alone does not make it the same song (01.mp3), the saved title must match too
+        trackhash = FolderStore.map.get(candidates[0])
+        group = TrackStore.trackhashmap.get(trackhash)
+        title = (extra.get("title") or "").strip().casefold()
+
+        if group and title and any(t.title.strip().casefold() == title for t in group.tracks):
+            return trackhash
+
         return None
 
-    # distinct orphaned trackhash -> stored filepath
-    orphans: dict[str, str | None] = {}
+    # distinct orphaned trackhash -> stored details
+    orphans: dict[str, dict | None] = {}
     for record in ScrobbleTable.get_all_unfiltered():
         if record.trackhash not in TrackStore.trackhashmap:
-            orphans.setdefault(record.trackhash, (record.extra or {}).get("filepath"))
+            orphans.setdefault(record.trackhash, record.extra)
 
     repaired = 0
-    for old, filepath in orphans.items():
-        new = resolve(filepath)
+    for old, extra in orphans.items():
+        new = resolve(extra)
         if new is not None:
             ScrobbleTable.update_trackhash(old, new)
             repaired += 1
 
-    fav_orphans: dict[str, str | None] = {}
+    fav_orphans: dict[str, dict | None] = {}
     for entry in FavoritesTable.get_all():
         if entry.type != "track":
             continue
         if entry.hash not in TrackStore.trackhashmap:
-            fav_orphans.setdefault(entry.hash, (entry.extra or {}).get("filepath"))
+            fav_orphans.setdefault(entry.hash, entry.extra)
 
-    for old, filepath in fav_orphans.items():
-        new = resolve(filepath)
+    for old, extra in fav_orphans.items():
+        new = resolve(extra)
         if new is not None:
             FavoritesTable.update_track_hash(old, new)
             repaired += 1
