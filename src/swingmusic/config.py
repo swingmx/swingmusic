@@ -128,6 +128,7 @@ class UserConfig(metaclass=Singleton):
             config = self.load_config(config_path)
         else:
             self._config_path = config_path
+            self._finished = True
             return
 
         # loop through the config file and set the values
@@ -183,6 +184,9 @@ class UserConfig(metaclass=Singleton):
         if not self._finished:
             super().__setattr__(key, value)
             return
+
+        if not key.startswith("_"):
+            getattr(self, key, None)
 
         super().__setattr__(key, value)
 
