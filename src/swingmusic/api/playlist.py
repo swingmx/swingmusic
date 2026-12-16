@@ -103,7 +103,7 @@ def format_custom_playlist(playlist: models.Playlist, tracks: list[models.Track]
 
 
 class SendAllPlaylistsQuery(BaseModel):
-    no_images: bool = Field(False, description="Whether to include images")
+    light: bool = Field(False, description="Leave out cover images and the saved mixes count, for a client that only lists them")
 
 
 def count_saved_mixes() -> int:
@@ -135,7 +135,7 @@ def send_all_playlists(query: SendAllPlaylistsQuery):
     )
 
     for playlist in playlists:
-        if not playlist.has_image:
+        if not playlist.has_image and not query.light:
             playlist.images = playlistlib.get_first_4_images(
                 trackhashes=playlist.trackhashes
             )
@@ -149,7 +149,7 @@ def send_all_playlists(query: SendAllPlaylistsQuery):
 
     return {
         "data": playlists,
-        "saved_mixes": 0 if query.no_images else count_saved_mixes(),
+        "saved_mixes": 0 if query.light else count_saved_mixes(),
     }
 
 

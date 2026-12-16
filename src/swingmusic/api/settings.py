@@ -341,6 +341,26 @@ def get_license_status():
     }, 200
 
 
+@api.post("/license/github/login")
+@admin_required()
+def start_github_login():
+    """
+    Start a GitHub sponsor login for this device.
+
+    Returns the GitHub URL to open. The link is single-use and expires in
+    a few minutes.
+    """
+    if CloudClient is None:
+        return _PREMIUM_UNAVAILABLE
+
+    try:
+        url = CloudClient().github_login_url(get_device_id(), get_device_name()[:50])
+    except CloudError as e:
+        return {"error": str(e)}, e.status_code or 500
+
+    return {"url": url}
+
+
 # @api.delete("/license/deactivate")
 # @admin_required()
 # def deactivate_license():

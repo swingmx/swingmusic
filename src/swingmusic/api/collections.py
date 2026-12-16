@@ -70,16 +70,25 @@ def create_collection(body: CreateCollectionBody):
     return {"message": "collection created"}, 201
 
 
+class GetCollectionsQuery(BaseModel):
+    # as the playlists list's flag: the light copy a menu asks for
+    light: bool = Field(False, description="Leave out each collection's items, for a client that only lists them")
+
+
 @api.get("")
-def get_collections():
+def get_collections(query: GetCollectionsQuery):
     """
     Get all collections.
     """
-    return sorted(
+    collections = sorted(
         CollectionTable.get_all(),
         key=lambda c: ((c["extra"] or {}).get("last_updated", 0), c["id"]),
         reverse=True,
     )
+    if query.light:
+        return [{k: v for k, v in c.items() if k != "items"} for c in collections]
+
+    return collections
 
 
 class AddCollectionItemBody(BaseModel):
