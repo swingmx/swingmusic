@@ -47,6 +47,7 @@ dependencies = [
     "tinytag>=2.2.1",
     "mutagen>=1.48.1",
     "audioop-lts>=0.2.1; python_version >= '3.13'",
+    "numpy>=2.4.6",
 ]
 
 [project.optional-dependencies]

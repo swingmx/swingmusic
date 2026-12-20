@@ -1,5 +1,13 @@
+import functools
+
 import xxhash
 from unidecode import unidecode
+
+
+@functools.lru_cache(maxsize=4096)
+def remove_non_alnum(token: str) -> str:
+    token = token.lower().strip().replace(" ", "")
+    return "".join(filter(str.isalnum, token)) or token
 
 
 def create_hash(*args: str, decode=False, limit=10) -> str:
@@ -15,15 +23,6 @@ def create_hash(*args: str, decode=False, limit=10) -> str:
 
     :return: The hash.
     """
-
-    def remove_non_alnum(token: str) -> str:
-        token = token.lower().strip().replace(" ", "")
-        t = "".join(t for t in token if t.isalnum())
-
-        if t == "":
-            return token
-
-        return t
 
     str_ = "".join(remove_non_alnum(t) for t in args)
 

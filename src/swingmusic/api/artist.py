@@ -271,9 +271,8 @@ def _album_groups(artisthash: str, check_types: bool = True) -> dict[str, list] 
     albums = AlbumStore.get_albums_by_hashes(entry.albumhashes)
     tracks = TrackStore.get_tracks_by_trackhashes(entry.trackhashes)
 
-    missing_albumhashes = {
-        t.albumhash for t in tracks if t.albumhash not in {a.albumhash for a in albums}
-    }
+    albumhashes = {a.albumhash for a in albums}
+    missing_albumhashes = {t.albumhash for t in tracks if t.albumhash not in albumhashes}
 
     albums.extend(AlbumStore.get_albums_by_hashes(missing_albumhashes))
     albumdict = {a.albumhash: a for a in albums}

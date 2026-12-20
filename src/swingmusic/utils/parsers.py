@@ -1,6 +1,9 @@
 import functools
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 from rapidfuzz import fuzz, process
 from rapidfuzz.utils import default_process
 from unidecode import unidecode
@@ -38,10 +41,15 @@ def split_artists(src: str, config: UserConfig):
     Splits a string of artists into a list of artists, preserving those in ignoreList.
     Case-insensitive matching is used for the ignoreList.
     """
+    return list(_split_artists(src, tuple(config.artistSplitIgnoreList), tuple(config.artistSeparators)))
+
+
+@functools.lru_cache(maxsize=4096)
+def _split_artists(src: str, ignore_list: tuple[str, ...], separators: tuple[str, ...]) -> tuple[str, ...]:
     result = []
     current = ""
     i = 0
-    index = _split_tokens(tuple(config.artistSplitIgnoreList), tuple(config.artistSeparators))
+    index = _split_tokens(ignore_list, separators)
     lowered = src.lower()
 
     while i < len(src):
@@ -74,7 +82,7 @@ def split_artists(src: str, config: UserConfig):
     if current.strip():
         result.extend(_clean_names(current))
 
-    return result
+    return tuple(result)
 
 
 def remove_prod(title: str) -> str:
@@ -101,9 +109,10 @@ def parse_feat_from_title(title: str, config: UserConfig) -> tuple[list[str], st
     """
     Extracts featured artists from a song title using regex.
     """
-    regex = r"\((?:feat|ft|featuring|with)\.?\s+(.+?)\)"
+    # the artists may hold one level of brackets of their own: "(feat. AJAY (Buruklynboyz))"
+    regex = r"\((?:feat|ft|featuring|with)\.?\s+((?:[^()]|\([^()]*\))+)\)"
     # regex for square brackets 👇
-    sqr_regex = r"\[(?:feat|ft|featuring|with)\.?\s+(.+?)\]"
+    sqr_regex = r"\[(?:feat|ft|featuring|with)\.?\s+((?:[^\[\]]|\[[^\[\]]*\])+)\]"
 
     match = re.search(regex, title, re.IGNORECASE)
 
@@ -273,15 +282,39 @@ def normalize_search_text(text: str) -> str:
 # a choice starting with the query gets this many extra points
 PREFIX_BONUS = 6
 
+_pool = ThreadPoolExecutor(os.cpu_count())
+
 
 def fuzzy_match(query: str, choices: list[str], cutoff: int, limit: int | None = None) -> list[tuple[float, int]]:
     """
     Returns (score, index) pairs for normalized choices matching a normalized
     query, best first.
     """
+    if not choices:
+        return []
+
+    size = -(-len(choices) // (os.cpu_count() or 1))
+    rows = _pool.map(
+        lambda start: process.cdist(
+            [query],
+            choices[start : start + size],
+            scorer=fuzz.WRatio,
+            score_cutoff=cutoff,
+            workers=1,
+            dtype=np.float64,
+        )[0],
+        range(0, len(choices), size),
+    )
+    scores = np.concatenate(list(rows))
+    hits = np.flatnonzero(scores >= cutoff)
+    hits = hits[np.argsort(-scores[hits], kind="stable")]
+
     results: list[tuple[float, int]] = []
 
-    for choice, score, index in process.extract(query, choices, scorer=fuzz.WRatio, score_cutoff=cutoff, limit=None):
+    for index in hits.tolist():
+        choice = choices[index]
+        score = float(scores[index])
+
         # WRatio scores a shorter choice found inside the query ("iri" in "nviiri") as a near match
         if len(query) > len(choice):
             score = fuzz.ratio(query, choice)

@@ -206,10 +206,9 @@ class IndexTracks:
                     if result is not None:
                         batch_results.append(result)
 
-                # Bulk insert batch results
-                for tags in batch_results:
-                    TrackTable.insert_one(tags)
-                    FolderStore.filepaths.add(tags["filepath"])
+                if batch_results:
+                    TrackTable.insert_many(batch_results)
+                FolderStore.filepaths.update(tags["filepath"] for tags in batch_results)
 
                 total_processed += len(batch_results)
 

@@ -14,6 +14,7 @@ from swingmusic.lib.trackslib import get_silence_paddings
 from swingmusic.models.track import Track
 from swingmusic.premium import TranscodeStream, transcoding_available
 
+from swingmusic.store.folder import FolderStore
 from swingmusic.store.tracks import TrackStore
 from swingmusic.utils.files import guess_mime_type
 
@@ -61,7 +62,7 @@ def find_track(trackhash: str, filepath: str) -> Track | None:
     """
     Returns the existing track at `filepath`, else the highest-bitrate existing track with `trackhash`.
     """
-    tracks = TrackStore.get_tracks_by_filepaths([filepath])
+    tracks = list(FolderStore.get_tracks_by_filepaths([filepath])) or TrackStore.get_tracks_by_filepaths([filepath])
 
     if len(tracks) > 0 and os.path.exists(tracks[0].filepath):
         for t in tracks:

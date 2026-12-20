@@ -1,9 +1,12 @@
 import json
+import time
 from pathlib import Path
 from typing import Any
 from dataclasses import dataclass, asdict, field, InitVar
 from swingmusic.data import ARTIST_SPLIT_IGNORE_LIST
 from swingmusic.settings import Paths, Singleton
+
+CHECK_INTERVAL = 1.0
 
 
 def load_artist_ignore_list_from_file(filepath: Path) -> set[str]:
@@ -46,6 +49,7 @@ class UserConfig(metaclass=Singleton):
     _finished: bool = field(default=False, init=False)  # if post init succesfully
     _config_path: InitVar[Path] = Path("")
     _last_updated: float = 0.0
+    _checked_at: float = 0.0
     # NOTE: only auth stuff are used (the others are still reading/writing to db)
     # TODO: Move the rest of the settings to the config file
 
@@ -186,6 +190,7 @@ class UserConfig(metaclass=Singleton):
             return
 
         if not key.startswith("_"):
+            super().__setattr__("_checked_at", 0.0)
             getattr(self, key, None)
 
         super().__setattr__(key, value)
@@ -203,16 +208,17 @@ class UserConfig(metaclass=Singleton):
         """
         # Only check for config file updates if we're accessing non-internal
         # attributes and the instance is finished initializing
-        if not name.startswith("_") and hasattr(self, "_finished") and self._finished:
+        if (
+            not name.startswith("_")
+            and super().__getattribute__("_finished")
+            and time.monotonic() - super().__getattribute__("_checked_at") >= CHECK_INTERVAL
+        ):
+            super().__setattr__("_checked_at", time.monotonic())
             try:
                 config_path: Path = super().__getattribute__("_config_path")
                 last_updated: float = super().__getattribute__("_last_updated")
 
-                if (
-                    config_path
-                    and config_path.exists()
-                    and last_updated < config_path.stat().st_mtime
-                ):
+                if config_path and last_updated < config_path.stat().st_mtime:
                     # Temporarily disable the finished flag to prevent recursion during reload
                     super().__setattr__("_finished", False)
                     try:

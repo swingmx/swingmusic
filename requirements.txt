@@ -112,6 +112,8 @@ natsort==8.4.0
     # via swingmusic (pyproject.toml)
 nuitka==4.0.8
     # via swingmusic (pyproject.toml)
+numpy==2.5.5
+    # via swingmusic (pyproject.toml)
 packaging==26.1
     # via
     #   pytest
