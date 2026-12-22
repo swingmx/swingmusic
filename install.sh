@@ -205,294 +205,60 @@ get_package_manager() {
     esac
 }
 
-check_python_version() {
-    local cmd
-    local version
-    local major
-    local minor
+# Swing Music runs on its own Python, fetched by uv, so the system Python never matters.
+# 3.12: every dependency has a ready-made wheel for it on Linux, so no compiler is needed there.
+PYTHON_VERSION="3.12"
 
-    # Try every candidate interpreter in order and accept the first one whose
-    # version lands in the supported range (3.11-3.14). This keeps the scan
-    # going past a rejected candidate so e.g. a 3.9 at /usr/bin/python3 does
-    # not prevent us from finding a 3.12 at /usr/bin/python or elsewhere.
-    for cmd in python3.11 python3.12 python3.13 python3.14 python3 python; do
-        if ! command -v "$cmd" >/dev/null 2>&1; then
-            continue
-        fi
-
-        version=$("$cmd" --version 2>/dev/null | cut -d' ' -f2)
-        if [ -z "$version" ]; then
-            say_verbose "  $cmd: could not determine version"
-            continue
-        fi
-
-        major=$(echo "$version" | cut -d'.' -f1)
-        minor=$(echo "$version" | cut -d'.' -f2)
-
-        if [ "$major" -eq 3 ] && [ "$minor" -ge 11 ] && [ "$minor" -le 14 ]; then
-            say_verbose "  $cmd: $version (accepted)"
-            echo "$cmd"
-            return 0
-        fi
-
-        say_verbose "  $cmd: $version (rejected, need 3.11-3.14)"
-    done
-
-    return 1
+as_root() {
+    if [ "$(id -u)" = "0" ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
 }
 
-# Main installation functions will be added in next phase
-
-# Phase 2: Platform-Specific Logic
-install_debian_dependencies() {
-    local pkg_manager="$1"
-    local python_version="$2"
-    
-    say "Installing dependencies for Debian-based system..."
-    say_verbose "Using package manager: $pkg_manager"
-    
-    # Update package list
-    say_verbose "Updating package list..."
-    ensure sudo "$pkg_manager" update
-    
-    # Check if Python 3.11+ packages are available
-    local python_pkg=""
-    if [ "$python_version" = "3.11" ]; then
-        if "$pkg_manager" list python3.11 2>/dev/null | grep -q python3.11; then
-            python_pkg="python3.11"
-        fi
-    elif [ "$python_version" = "3.12" ]; then
-        if "$pkg_manager" list python3.12 2>/dev/null | grep -q python3.12; then
-            python_pkg="python3.12"
-        fi
-    fi
-    
-    # If specific Python version not available, try to add deadsnakes PPA (Ubuntu)
-    if [ -z "$python_pkg" ] && command -v add-apt-repository >/dev/null 2>&1; then
-        say_verbose "Adding deadsnakes PPA for Python $python_version..."
-        ensure sudo add-apt-repository ppa:deadsnakes/ppa -y
-        ensure sudo "$pkg_manager" update
-        python_pkg="python$python_version"
-    fi
-    
-    # Install Python if needed
-    if [ -n "$python_pkg" ]; then
-        say_verbose "Installing $python_pkg..."
-        ensure sudo "$pkg_manager" install -y "$python_pkg" "${python_pkg}-venv" "${python_pkg}-dev"
-    fi
-    
-    # Install system dependencies
-    say_verbose "Installing system dependencies..."
-    ensure sudo "$pkg_manager" install -y ffmpeg libev-dev build-essential
-    
-    # Install curl if not present
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        say_verbose "Installing curl..."
-        ensure sudo "$pkg_manager" install -y curl
-    fi
-    
-    say "Debian dependencies installed successfully"
-}
-
-install_arch_dependencies() {
-    local pkg_manager="$1"
-    local python_version="$2"
-    
-    say "Installing dependencies for Arch-based system..."
-    say_verbose "Using package manager: $pkg_manager"
-    
-    # Update package database
-    say_verbose "Updating package database..."
-    ensure sudo "$pkg_manager" -Sy
-    
-    # Install Python
-    say_verbose "Installing Python $python_version..."
-    ensure sudo "$pkg_manager" -S --noconfirm python python-pip
-    
-    # Install system dependencies
-    say_verbose "Installing system dependencies..."
-    ensure sudo "$pkg_manager" -S --noconfirm ffmpeg libev base-devel
-    
-    # Install curl if not present
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        say_verbose "Installing curl..."
-        ensure sudo "$pkg_manager" -S --noconfirm curl
-    fi
-    
-    say "Arch dependencies installed successfully"
-}
-
-install_redhat_dependencies() {
-    local pkg_manager="$1"
-    local python_version="$2"
-    
-    say "Installing dependencies for Red Hat-based system..."
-    say_verbose "Using package manager: $pkg_manager"
-    
-    # Update package database
-    say_verbose "Updating package database..."
-    ensure sudo "$pkg_manager" update -y
-    
-    # Enable EPEL repository if needed
-    if [ "$pkg_manager" = "dnf" ] && ! "$pkg_manager" list epel-release >/dev/null 2>&1; then
-        say_verbose "Enabling EPEL repository..."
-        ensure sudo "$pkg_manager" install -y epel-release
-    fi
-    
-    # Install Python
-    say_verbose "Installing Python $python_version..."
-    if [ "$python_version" = "3.11" ]; then
-        ensure sudo "$pkg_manager" install -y python3.11 python3.11-devel
-    elif [ "$python_version" = "3.12" ]; then
-        ensure sudo "$pkg_manager" install -y python3.12 python3.12-devel
-    fi
-    
-    # Install system dependencies
-    say_verbose "Installing system dependencies..."
-    ensure sudo "$pkg_manager" install -y ffmpeg libev-devel gcc make
-    
-    # Install curl if not present
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        say_verbose "Installing curl..."
-        ensure sudo "$pkg_manager" install -y curl
-    fi
-    
-    say "Red Hat dependencies installed successfully"
-}
-
-install_alpine_dependencies() {
-    local pkg_manager="$1"
-    local python_version="$2"
-    
-    say "Installing dependencies for Alpine Linux..."
-    say_verbose "Using package manager: $pkg_manager"
-    
-    # Update package database
-    say_verbose "Updating package database..."
-    ensure sudo "$pkg_manager" update
-    
-    # Install Python
-    say_verbose "Installing Python $python_version..."
-    ensure sudo "$pkg_manager" add python3 py3-pip
-    
-    # Install system dependencies
-    say_verbose "Installing system dependencies..."
-    ensure sudo "$pkg_manager" add ffmpeg libev-dev build-base
-    
-    # Install curl if not present
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        say_verbose "Installing curl..."
-        ensure sudo "$pkg_manager" add curl
-    fi
-    
-    say "Alpine dependencies installed successfully"
-}
-
-install_macos_dependencies() {
-    local pkg_manager="$1"
-    local python_version="$2"
-    
-    say "Installing dependencies for macOS..."
-    say_verbose "Using package manager: $pkg_manager"
-    
-    # Check if Homebrew is installed
-    if ! command -v brew >/dev/null 2>&1; then
-        say "Installing Homebrew..."
-        /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-        
-        # Add Homebrew to PATH for current session
-        if [ -f /opt/homebrew/bin/brew ]; then
-            eval "$(/opt/homebrew/bin/brew shellenv)"
-        elif [ -f /usr/local/bin/brew ]; then
-            eval "$(/usr/local/bin/brew shellenv)"
-        fi
-    fi
-    
-    # Install Python
-    say_verbose "Installing Python $python_version..."
-    if [ "$python_version" = "3.11" ]; then
-        ensure brew install python@3.11
-    elif [ "$python_version" = "3.12" ]; then
-        ensure brew install python@3.12
-    fi
-    
-    # Install system dependencies
-    say_verbose "Installing system dependencies..."
-    ensure brew install ffmpeg libev
-    
-    # Install curl if not present
-    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-        say_verbose "Installing curl..."
-        ensure brew install curl
-    fi
-    
-    say "macOS dependencies installed successfully"
-}
-
-# Platform-specific dependency installer
-install_platform_dependencies() {
-    local os_type
+# ffmpeg is the only system package the server needs.
+install_ffmpeg() {
     local pkg_manager
-    local python_version
-    
-    os_type=$(get_os_type)
-    pkg_manager=$(get_package_manager)
-    python_version="3.11"  # Default to 3.11
-    
-    say_verbose "Detected OS: $os_type"
-    say_verbose "Detected package manager: $pkg_manager"
-    
-    if [ "$pkg_manager" = "unknown" ]; then
-        err "Unsupported package manager for OS: $os_type"
+
+    if command -v ffmpeg >/dev/null 2>&1; then
+        say_verbose "ffmpeg already installed: $(command -v ffmpeg)"
+        return 0
     fi
-    
-    case "$os_type" in
-        "debian")
-            install_debian_dependencies "$pkg_manager" "$python_version"
+
+    pkg_manager=$(get_package_manager)
+    say "Installing ffmpeg..."
+    say_verbose "Using package manager: $pkg_manager"
+
+    case "$pkg_manager" in
+        "apt")
+            ensure as_root apt update
+            ensure as_root apt install -y ffmpeg
             ;;
-        "arch")
-            install_arch_dependencies "$pkg_manager" "$python_version"
+        "pacman")
+            ensure as_root pacman -Sy --noconfirm ffmpeg
             ;;
-        "redhat")
-            install_redhat_dependencies "$pkg_manager" "$python_version"
+        "dnf"|"yum")
+            # Fedora's own package is ffmpeg-free. The RHEL family has no ffmpeg
+            # in its repositories or in EPEL, so it is left to the user.
+            if grep -qE '^ID="?fedora"?$' /etc/os-release; then
+                ensure as_root "$pkg_manager" install -y ffmpeg-free
+            else
+                err "ffmpeg is required and is not in this system's repositories. Install it (for example from RPM Fusion), then run this installer again."
+            fi
             ;;
-        "alpine")
-            install_alpine_dependencies "$pkg_manager" "$python_version"
+        "apk")
+            ensure as_root apk add ffmpeg
             ;;
-        "macos")
-            install_macos_dependencies "$pkg_manager" "$python_version"
+        "brew")
+            ensure brew install ffmpeg
             ;;
         *)
-            err "Unsupported OS type: $os_type"
+            err "ffmpeg is required but could not be installed automatically. Install ffmpeg, then run this installer again."
             ;;
     esac
-}
 
-# Phase 3: Python Environment Management
-install_python() {
-    local python_cmd
-
-    say "Checking Python installation..."
-
-    # Check if suitable Python already exists (allow failure)
-    python_cmd=$(check_python_version || true)
-    if [ -n "$python_cmd" ]; then
-        say "Found suitable Python: $python_cmd"
-        say_verbose "Python version: $($python_cmd --version 2>/dev/null)"
-        return 0
-    fi
-
-    say "No suitable Python found, installing dependencies..."
-    install_platform_dependencies
-
-    # Check again after installing dependencies (allow failure)
-    python_cmd=$(check_python_version || true)
-    if [ -n "$python_cmd" ]; then
-        say "Python installed successfully: $python_cmd"
-        return 0
-    fi
-
-    err "Failed to install suitable Python version"
+    say "ffmpeg installed successfully"
 }
 
 # Determine installation directory using path resolution
@@ -506,40 +272,69 @@ get_install_dir() {
     fi
 }
 
+# Holds our own copy of uv and the Python it downloads, so uninstall can remove both.
+get_uv_dir() {
+    echo "$(get_install_dir)/swingmusic-uv"
+}
+
+# Prints the path of our uv, downloading it on first use.
+ensure_uv() {
+    local uv_dir
+
+    uv_dir=$(get_uv_dir)
+
+    if [ ! -x "$uv_dir/uv" ]; then
+        say "Downloading uv..."
+        ensure mkdir -p "$uv_dir"
+
+        # UV_UNMANAGED_INSTALL: install into our folder only, leave PATH and shell profiles alone
+        if command -v curl >/dev/null 2>&1; then
+            curl -LsSf https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$uv_dir" sh >&2 || err "Failed to download uv"
+        else
+            wget -qO- https://astral.sh/uv/install.sh | env UV_UNMANAGED_INSTALL="$uv_dir" sh >&2 || err "Failed to download uv"
+        fi
+    fi
+
+    if [ ! -x "$uv_dir/uv" ]; then
+        err "uv not found after download: $uv_dir/uv"
+    fi
+
+    printf '%s' "$uv_dir/uv"
+}
+
 create_virtual_environment() {
     local install_dir
     local venv_dir
-    local python_cmd
-    
+    local uv_cmd
+
     install_dir=$(get_install_dir)
     venv_dir="$install_dir/swingmusic-venv"
-    python_cmd=$(check_python_version || true)
 
-    if [ -z "$python_cmd" ]; then
-        err "No suitable Python found for virtual environment"
-    fi
-    
-    say "Creating virtual environment in $venv_dir..."
-    say_verbose "Using Python: $python_cmd"
-    
     # Create base directory structure
     ensure mkdir -p "$install_dir"
-    
+
+    uv_cmd=$(ensure_uv)
+
+    say "Creating virtual environment in $venv_dir..."
+    say_verbose "Using uv: $uv_cmd"
+
     # Remove existing venv if it exists
     if [ -d "$venv_dir" ]; then
         say_verbose "Removing existing virtual environment..."
         rm -rf "$venv_dir"
     fi
-    
-    # Create virtual environment
-    say_verbose "Creating virtual environment with $python_cmd..."
-    ensure "$python_cmd" -m venv "$venv_dir"
-    
+
+    # --seed keeps pip in the venv: the wrapper's --upgrade uses it.
+    # only-managed: never pick up a system Python, even a 3.12 one.
+    say_verbose "Creating virtual environment with Python $PYTHON_VERSION..."
+    ensure env UV_PYTHON_INSTALL_DIR="$(get_uv_dir)/python" UV_PYTHON_PREFERENCE=only-managed \
+        "$uv_cmd" venv --seed --python "$PYTHON_VERSION" "$venv_dir" >&2
+
     # Verify venv creation
     if [ ! -f "$venv_dir/bin/activate" ]; then
         err "Failed to create virtual environment"
     fi
-    
+
     say "Virtual environment created successfully"
     printf '%s' "$venv_dir"
 }
@@ -753,7 +548,8 @@ kill_swingmusic_processes() {
         say_verbose "pkill not available, using ps and kill fallback"
         # Fallback: use ps and kill manually
         local pids
-        pids=$(ps aux | grep "swingmusic " | grep -v grep | awk '{print $2}')
+        # || true: no match (or no ps) must not abort the uninstall under pipefail
+        pids=$(ps aux 2>/dev/null | grep "swingmusic " | grep -v grep | awk '{print $2}') || true
 
         if [ -n "$pids" ]; then
             killed_count=$(echo "$pids" | wc -w)
@@ -901,6 +697,9 @@ remove_virtual_environment() {
         say "Virtual environment not found: $venv_dir"
         say_verbose "Virtual environment directory does not exist, nothing to remove"
     fi
+
+    # Our own uv and the Python it downloaded
+    rm -rf "$install_dir/swingmusic-uv"
 }
 
 # Main uninstall function
@@ -991,6 +790,12 @@ create_systemd_service() {
     # Check if systemd is available
     if ! command -v systemctl >/dev/null 2>&1; then
         warn "systemd not available, skipping service creation"
+        return 0
+    fi
+
+    # No user session bus (containers, some su/sudo shells): the install itself is already done
+    if ! systemctl --user show-environment >/dev/null 2>&1; then
+        warn "systemd user session not available, skipping service creation. Start the server with: swingmusic"
         return 0
     fi
     
@@ -1177,8 +982,12 @@ main() {
         err "Neither curl nor wget found. At least one is required for installation."
     fi
     
-    # Install Python if needed
-    install_python
+    # blurhash-python has no macOS wheels, so pip has to compile it there
+    if [ "$(get_os_type)" = "macos" ] && ! xcode-select -p >/dev/null 2>&1; then
+        err "Apple's command line tools are required. Run 'xcode-select --install', then run this installer again."
+    fi
+
+    install_ffmpeg
     
     # Create virtual environment
     venv_dir=$(create_virtual_environment)
