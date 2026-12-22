@@ -129,17 +129,25 @@ def get_first_4_images(
     When tracks are not passed, trackhashes need to be passed.
     Tracks are then resolved from the store.
     """
-    if len(trackhashes) > 0:
-        tracks = TrackStore.get_tracks_by_trackhashes(trackhashes)
-
     albums = []
 
-    for track in tracks:
-        if track.albumhash not in albums:
-            albums.append(track.albumhash)
+    if len(trackhashes) > 0:
+        for trackhash in trackhashes:
+            group = TrackStore.trackhashmap.get(trackhash)
+            if not group:
+                continue
+            albumhash = group.get_best().albumhash
+            if albumhash not in albums:
+                albums.append(albumhash)
+                if len(albums) == 4:
+                    break
+    else:
+        for track in tracks:
+            if track.albumhash not in albums:
+                albums.append(track.albumhash)
 
-            if len(albums) == 4:
-                break
+                if len(albums) == 4:
+                    break
 
     albums = AlbumStore.get_albums_by_hashes(albums)
     images = [
