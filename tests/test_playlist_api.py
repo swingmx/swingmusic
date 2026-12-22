@@ -119,3 +119,13 @@ def test_get_playlist_non_numeric_id_returns_404(populated_stores):
 
     assert status == 404
     assert body == {"msg": "Playlist not found"}
+
+
+def test_get_playlist_unicode_superscript_digit_id_returns_404(populated_stores):
+    body, status = playlist_api.get_playlist(
+        playlist_api.PlaylistIDPath(playlistid="²"),
+        playlist_api.GetPlaylistQuery(start=0, limit=50, no_tracks=False),
+    )
+
+    assert status == 404
+    assert body == {"msg": "Playlist not found"}

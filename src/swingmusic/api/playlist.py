@@ -261,10 +261,12 @@ def get_playlist(path: PlaylistIDPath, query: GetPlaylistQuery):
         playlist, tracks = handler()
         return format_custom_playlist(playlist, tracks)
 
-    if not playlistid.isdigit():
+    try:
+        pid = int(playlistid)
+    except ValueError:
         return {"msg": "Playlist not found"}, 404
 
-    playlist = PlaylistTable.get_by_id(int(playlistid))
+    playlist = PlaylistTable.get_by_id(pid)
 
     if playlist is None:
         return {"msg": "Playlist not found"}, 404
