@@ -1,63 +1,45 @@
-##
+## What's New?
 
-The Docker container for this release is available here:
+- **Classical music support (premium):** Classical albums are recognised automatically and their tracks grouped into works and movements, with dedicated composer, performer and work pages.
+- **Remote Control (premium, beta):** Control playback on one of your devices from another, something like Spotify Connect. Currently only on web and iOS, coming soon to Android.
+- **Audio transcoding (premium):** You can now stream at original quality, 320kbps, 128kbps or 96kbps.
+- **Command palette:** Press `Cmd+K` / `Ctrl+K` to jump to any artist or album, or `/` to focus search.
+- **Artist merging**: You can now merge multiple artists into one, irreversible.
+- **Collectives**: You can now combine multiple artists under a collective. This is different from merging artists.
+- **Word-by-word lyrics**, disabled by default. You can enable in settings.
+- **Improved and polished iOS client user experience**, check changelog [here](https://github.com/swingmx/ios/releases/latest).
 
-https://github.com/orgs/swingmx/packages/container/swingmusic/329450410?tag=v2.0.0.beta10
+---
 
-Get the Android client APK here: https://github.com/swingmx/android/releases
+- Search scorer has been updated, to provide better results for your queries.
+- **Editing artists:** You can now replace artist images and set display names.
+- **Revamped collections page on the web.**
+- **Drag to reorder** the queue and playlist tracks.
+- **Shuffle buttons** on album, artist, playlist, mix, collection and favorites pages.
+- **Collections can now be played and shuffled**.
+- The web client is now available in English, Italian, Korean and Simplified Chinese.
+- **Revamped listening stats** on artist and album pages.
+- **Folders now follow their** `.m3u` **playlist** order when using `default` sorting (when one is present).
+- **You can trigger a full scan** from the settings.
+- **Improved cover art selection** for albums using image file artwork.
+- **New Singles and EPs classification rules**: Album under 30 minutes; 1–3 tracks is a single, or an EP if a track runs 10+ minutes; 4–6 tracks is an EP.
+- **Saved mixes** now appear on the Playlists page.
+- **Back and forward on the web client** now restores the page and scroll position you left.
+- **Python 3.14 support.**
 
-Join our community on Telegram: https://t.me/+9n61PFcgKhozZDE0
 
-## What's new?
 
-Here are the new features, improvements and bug fixes since `v1.4.8`:
+## Bug fixes and other improvements
 
-1. Authentication and multi-user system
+- Scrolling in the settings dialog is now fixed.
+- Album release years no longer show a year off in some time zones.
+- Lyrics files with non-English characters display correctly.
+- Section headings such as `[Chorus]` no longer break lyrics.
+- Hidden files, including macOS `._` files, are no longer picked up as tracks.
+- Artist separators longer than one character, such as " x " or " feat. ", now work.
+- Tracks without track or disc number tags take them from the filename.
+- Folder track counts no longer include tracks from similarly named folders.
+- Playlist image uploads work again, including GIFs.
+- Playlists no longer count tracks that were removed from the library.
+- **Per-user listening data and favorites.** Play counts, stats and favorites are no longer shared between users.
 
-> [!IMPORTANT]
-> The default password for the admin account is `admin`. Please change it after logging in.
-
-2. Mixes generated based on your listening activity (experimental, only works with libraries with similar music)
-3. Last.fm integration
-4. Defaulting to alternate layout on the web client
-5. A pairing mechanism for use with the Android client
-6. Listening statistics:
-   - Charts data showing your top 10 albums, artists and track over periods of the last week, month, or year
-   - Various data and play statistics in albums and artists, at the bottom of the page
-7. More homepage items:
-   - Mixes for you
-   - Artist mixes
-   - Because you listened to artist (album recommendations)
-   - Artists you might like
-   - Top artists this week (shown at the end of the week)
-   - Top artists this month (shown at the middle and end of the month)
-8. Collections: Group together albums/artists like a playlist. Collections are shown in the homepage.
-9. Native arm64 builds
-10. Use folder images for tracks without embedded album art
-11. Tracks with an explicit tag now show an `E` label next to the track title
-12. You can prevent artist names from being split by manually editing the `settings.json` file in the config directory
-13. You can now use an inline favorite icon by enabling it on the settings
-13. More undocumented features, improvements and bug fixes
-
-## Bug fixes
-
-1. Background playback on mobile browsers thanks to @Type-Delta via swingmx/webclient#38
-1. Fix: playback issue when track is ~30 seconds to end
-1. More undocumented features, improvements and bug fixes
-
-## New Contributors
-
-Shout out to the following people who made various contributions towards this release:
-
-- @Ericgacoki (Android client 🔥🎊)
-- @Simonh2o (Web client)
-- @jensgrunzer1 (automated Arm64 builds)
-- @Type-Delta (Web client)
-- @skilletfun (Web client)
-
-> [!WARNING]
-> Starting `v2.0.0` (this release) releases are not compatible with older releases. If you point this releases to the config directory of `v14.8`, you will loose all your playlists and favorites.
->
-> Please set up this release in a separate config folder if you want to keep your old data . You can do so by passing the `--config <folder>` flag. eg. `./swingmusic --config ~/temp`.
-
-Have fun guys!
