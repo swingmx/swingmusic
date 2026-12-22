@@ -261,7 +261,12 @@ def get_playlist(path: PlaylistIDPath, query: GetPlaylistQuery):
         playlist, tracks = handler()
         return format_custom_playlist(playlist, tracks)
 
-    playlist = PlaylistTable.get_by_id(int(playlistid))
+    try:
+        pid = int(playlistid)
+    except ValueError:
+        return {"msg": "Playlist not found"}, 404
+
+    playlist = PlaylistTable.get_by_id(pid)
 
     if playlist is None:
         return {"msg": "Playlist not found"}, 404
@@ -273,11 +278,11 @@ def get_playlist(path: PlaylistIDPath, query: GetPlaylistQuery):
     tracks = TrackStore.get_tracks_by_trackhashes(
         present[query.start : query.start + query.limit]
     )
-    duration = sum(t.duration for t in tracks)
+    duration = sum(TrackStore.trackhashmap[h].get_best().duration for h in present)
     playlist._last_updated = date_string_to_time_passed(playlist.last_updated)
     playlist.duration = duration
     playlist.count = len(present)
-    playlist.images = playlistlib.get_first_4_images(tracks)
+    playlist.images = playlistlib.get_first_4_images(trackhashes=present)
     playlist.clear_lists()
 
     return {
