@@ -193,26 +193,29 @@ class TrackStore:
         """
         Removes multiple tracks from the store by their filepaths.
         """
-
-        filecount = len(filepaths)
-
-        try:
-            for trackhash in cls.trackhashmap:
-                group = cls.trackhashmap[trackhash]
-
-                for track in group.tracks:
-                    if track.filepath in filepaths:
-                        group.remove(track)
-
-                        if len(group) == 0:
-                            del cls.trackhashmap[trackhash]
-
-                        filecount -= 1
-
-                    if filecount == 0:
-                        break
-        except RuntimeError:
+        if not filepaths:
             return
+
+        remaining = set(filepaths)
+
+        for trackhash in list(cls.trackhashmap):
+            group = cls.trackhashmap.get(trackhash)
+            if group is None:
+                continue
+
+            removed = [t for t in group.tracks if t.filepath in remaining]
+            if not removed:
+                continue
+
+            for track in removed:
+                group.remove(track)
+                remaining.discard(track.filepath)
+
+            if len(group) == 0:
+                cls.trackhashmap.pop(trackhash, None)
+
+            if not remaining:
+                break
 
     @classmethod
     def count_tracks_by_trackhash(cls, trackhash: str) -> int:
